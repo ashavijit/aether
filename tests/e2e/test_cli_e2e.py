@@ -81,3 +81,9 @@ class CLIE2ETests(unittest.IsolatedAsyncioTestCase):
                 for name in list(sys.modules):
                     if name == "demo_api" or name.startswith("demo_api."):
                         sys.modules.pop(name, None)
+
+    async def test_modular_api_config_and_lock_are_valid(self) -> None:
+        """Verify examples/modular_api/aether.config.json and aether.lock."""
+        config_path = Path("examples/modular_api/aether.config.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["--config", str(config_path), "config-check"]), 0)

@@ -21,9 +21,10 @@ from aether_http import (
     UseGuards,
     UseInterceptors,
 )
-from aether_testing import TestApplication
+from aether_testing import TestApplication, TestHttpClient
 
 from examples.modular_api.app_module import AppModule
+from examples.modular_api.main import create_app
 from examples.modular_api.persistence.repositories.user_repository import UserRepository
 from examples.modular_api.users.entities.user import User
 
@@ -175,6 +176,27 @@ class HttpE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(listed.status_code, 200)
             self.assertEqual(len(listed.json()), 1)  # type: ignore[arg-type]
 
+            filtered = await client.get("/users", query={"search": "grace"})
+            self.assertEqual(filtered.status_code, 200)
+            self.assertEqual(len(filtered.json()), 1)  # type: ignore[arg-type]
+
+            empty_search = await client.get("/users", query={"search": "nobody"})
+            self.assertEqual(empty_search.status_code, 200)
+            self.assertEqual(empty_search.json(), [])
+
+            audit_denied = await client.get("/audit")
+            self.assertEqual(audit_denied.status_code, 403)
+            self.assertEqual(
+                audit_denied.json(),
+                {"statusCode": 403, "message": "Forbidden", "path": "/audit"},
+            )
+
+            audit_ok = await client.get(
+                "/audit", headers={"x-admin-token": "secret-admin-token"}
+            )
+            self.assertEqual(audit_ok.status_code, 200)
+            self.assertIn("handled:POST:/users", audit_ok.json()["events"])  # type: ignore[index]
+
             head_res = await client.head("/users")
             self.assertEqual(head_res.status_code, 200)
             self.assertEqual(head_res.body, b"")
@@ -256,3 +278,18 @@ class HttpE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(boom.json(), {"filtered": True, "detail": "teapot"})
 
         self.assertEqual(_PIPELINE_EVENTS[-1], "destroy")
+
+    async def test_modular_api_entrypoint_middleware_e2e(self) -> None:
+        """Boot examples.modular_api.main:create_app and verify middleware."""
+        asgi_app = create_app()
+        async with TestHttpClient(asgi_app) as client:
+            created = await client.post(
+                "/users",
+                json={"name": "Linus", "email": "linus@example.test"},
+            )
+            self.assertEqual(created.status_code, 201)
+            audit = await client.get(
+                "/audit", headers={"x-admin-token": "secret-admin-token"}
+            )
+            self.assertEqual(audit.status_code, 200)
+            self.assertIn("POST /users", audit.json()["events"])  # type: ignore[index]

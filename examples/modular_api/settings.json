@@ -1,0 +1,5 @@
+{
+  "app_name": "Aether Users API",
+  "api_version": "1.0.0",
+  "admin_token": "secret-admin-token"
+}

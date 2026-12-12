@@ -8,16 +8,21 @@ from aether import Application
 from aether_http import ASGIAdapter
 
 from examples.modular_api.app_module import AppModule
+from examples.modular_api.common.config_module import load_app_settings
+from examples.modular_api.common.pipeline import RequestLoggingMiddleware
 
 
 def create_app() -> ASGIAdapter:
-    """Create an ASGI app with a fresh module graph and in-memory user store."""
+    """Create an ASGI app configured from ``settings.json`` and middleware."""
+    settings = load_app_settings()
     application = Application.create(
         AppModule,
-        title="Aether Users API",
-        version="1.0.0",
+        title=settings.app_name,
+        version=settings.api_version,
     )
-    return ASGIAdapter(application)
+    adapter = ASGIAdapter(application)
+    adapter.use(RequestLoggingMiddleware)
+    return adapter
 
 
 app = create_app()
