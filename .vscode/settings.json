@@ -11,6 +11,10 @@
     "${workspaceFolder}/packages/http/src",
     "${workspaceFolder}/packages/config/src",
     "${workspaceFolder}/packages/cli/src",
-    "${workspaceFolder}/packages/testing/src"
+    "${workspaceFolder}/packages/testing/src",
+    "${workspaceFolder}/packages/events/src",
+    "${workspaceFolder}/packages/jobs/src",
+    "${workspaceFolder}/packages/integrations/database/src",
+    "${workspaceFolder}/packages/integrations/redis/src"
   ]
 }

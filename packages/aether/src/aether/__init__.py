@@ -9,6 +9,7 @@ from aether_core import (
     Application,
     ApplicationState,
     ApplicationStateError,
+    DynamicModule,
     Global,
     Module,
     ModuleDefinitionError,
@@ -16,6 +17,8 @@ from aether_core import (
     OnApplicationShutdown,
     OnModuleDestroy,
     OnModuleInit,
+    Reflector,
+    SetMetadata,
 )
 from aether_di import (
     CircularDependencyError,
@@ -42,6 +45,7 @@ __all__ = [
     "ContainerClosedError",
     "DependencyError",
     "DuplicateProviderError",
+    "DynamicModule",
     "Global",
     "Inject",
     "Injectable",
@@ -54,7 +58,9 @@ __all__ = [
     "OnModuleInit",
     "Provider",
     "ProviderNotFoundError",
+    "Reflector",
     "Scope",
     "ScopeError",
+    "SetMetadata",
     "Token",
 ]

@@ -11,6 +11,10 @@
     "packages/http/src",
     "packages/config/src",
     "packages/cli/src",
-    "packages/testing/src"
+    "packages/testing/src",
+    "packages/events/src",
+    "packages/jobs/src",
+    "packages/integrations/database/src",
+    "packages/integrations/redis/src"
   ]
 }

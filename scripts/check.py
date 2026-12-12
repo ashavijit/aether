@@ -13,7 +13,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_PATHS = [
     str(ROOT / "packages" / name / "src")
-    for name in ("aether", "core", "di", "http", "config", "cli", "testing")
+    for name in (
+        "aether",
+        "core",
+        "di",
+        "http",
+        "config",
+        "cli",
+        "testing",
+        "events",
+        "jobs",
+        "integrations/database",
+        "integrations/redis",
+    )
 ]
 
 

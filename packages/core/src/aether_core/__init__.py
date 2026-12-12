@@ -14,7 +14,15 @@ from aether_core.lifecycle import (
     OnModuleDestroy,
     OnModuleInit,
 )
-from aether_core.metadata import Global, Module, ModuleMetadata, module_metadata
+from aether_core.metadata import (
+    DynamicModule,
+    Global,
+    Module,
+    ModuleMetadata,
+    Reflector,
+    SetMetadata,
+    module_metadata,
+)
 from aether_core.modules import ModuleGraph, build_module_graph
 
 __all__ = [
@@ -23,6 +31,7 @@ __all__ = [
     "Application",
     "ApplicationState",
     "ApplicationStateError",
+    "DynamicModule",
     "Global",
     "Module",
     "ModuleDefinitionError",
@@ -32,6 +41,8 @@ __all__ = [
     "OnApplicationShutdown",
     "OnModuleDestroy",
     "OnModuleInit",
+    "Reflector",
+    "SetMetadata",
     "build_module_graph",
     "module_metadata",
 ]

@@ -18,6 +18,7 @@ _SECURITY_ATTR = "__aether_security__"
 _CATCHES_ATTR = "__aether_catches__"
 _MIDDLEWARE_ATTR = "__aether_middleware__"
 _HTTP_CODE_ATTR = "__aether_http_code__"
+_PIPES_ATTR = "__aether_pipes__"
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +232,24 @@ def UseFilters(*filters: type) -> Callable[[T | Handler], T | Handler]:
     return _append_metadata("__aether_filters__", filters)
 
 
+def UsePipes(*pipes: object) -> Callable[[T | Handler], T | Handler]:
+    """Apply validation or transformation pipes to a controller or route method.
+
+    Args:
+        pipes: Pipe classes (resolved via DI) or pipe instances.
+
+    Returns:
+        Decorator attaching pipe metadata.
+    """
+
+    def decorate(target: T | Handler) -> T | Handler:
+        existing = tuple(getattr(target, _PIPES_ATTR, ()))
+        setattr(target, _PIPES_ATTR, (*existing, *pipes))
+        return target
+
+    return decorate
+
+
 def Catch(*exception_types: type[BaseException]) -> Callable[[T], T]:
     """Declare which exception types an exception-filter class handles."""
     if not exception_types or any(
@@ -330,4 +349,5 @@ __all__ = [
     "UseFilters",
     "UseGuards",
     "UseInterceptors",
+    "UsePipes",
 ]

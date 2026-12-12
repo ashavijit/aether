@@ -7,7 +7,12 @@ from __future__ import annotations
 __version__ = "0.1.0"
 
 from aether_testing.application import TestApplication
-from aether_testing.http import ASGIApp, TestHttpClient, TestResponse
+from aether_testing.http import (
+    ASGIApp,
+    TestHttpClient,
+    TestResponse,
+    TestWebSocketSession,
+)
 
 __all__ = [
     "__version__",
@@ -15,4 +20,5 @@ __all__ = [
     "TestApplication",
     "TestHttpClient",
     "TestResponse",
+    "TestWebSocketSession",
 ]

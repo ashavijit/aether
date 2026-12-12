@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether-redis"
+dynamic = ["version"]
+description = "Cache/Redis adapter contracts and in-memory store for Aether"
+requires-python = ">=3.12"
+dependencies = ["aether-core>=0.1.0", "aether-di>=0.1.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "aether_redis.__version__" }
+
+[tool.setuptools.package-data]
+aether_redis = ["py.typed"]

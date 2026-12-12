@@ -9,6 +9,10 @@ members = [
     "packages/config",
     "packages/cli",
     "packages/testing",
+    "packages/events",
+    "packages/jobs",
+    "packages/integrations/database",
+    "packages/integrations/redis",
 ]
 
 [tool.uv.sources]
@@ -18,6 +22,10 @@ aether-http = { workspace = true }
 aether-config = { workspace = true }
 aether-cli = { workspace = true }
 aether-testing = { workspace = true }
+aether-events = { workspace = true }
+aether-jobs = { workspace = true }
+aether-database = { workspace = true }
+aether-redis = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -43,6 +51,10 @@ packages = [
     "aether_config",
     "aether_cli",
     "aether_testing",
+    "aether_events",
+    "aether_jobs",
+    "aether_database",
+    "aether_redis",
 ]
 mypy_path = [
     "packages/aether/src",
@@ -52,6 +64,10 @@ mypy_path = [
     "packages/config/src",
     "packages/cli/src",
     "packages/testing/src",
+    "packages/events/src",
+    "packages/jobs/src",
+    "packages/integrations/database/src",
+    "packages/integrations/redis/src",
 ]
 explicit_package_bases = true
 
@@ -66,6 +82,9 @@ extraPaths = [
     "packages/config/src",
     "packages/cli/src",
     "packages/testing/src",
+    "packages/events/src",
+    "packages/jobs/src",
+    "packages/integrations/database/src",
+    "packages/integrations/redis/src",
 ]
 include = ["packages", "tests", "examples"]
-

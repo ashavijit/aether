@@ -240,6 +240,58 @@ class TestHttpClient:
         """Send an HTTP OPTIONS request."""
         return await self.request("OPTIONS", path, headers=headers, query=query)
 
+    def websocket(self, path: str = "/ws") -> TestWebSocketSession:
+        """Open an in-process ASGI WebSocket session context manager."""
+        return TestWebSocketSession(self._app, path)
+
+
+class TestWebSocketSession:
+    """In-process ASGI WebSocket test client."""
+
+    def __init__(self, app: ASGIApp, path: str) -> None:
+        """Bind a WebSocket test session to ``app`` and ``path``."""
+        self._app = app
+        self._path = path
+        self._in_queue: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+        self._out_queue: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+        self._task: asyncio.Task[None] | None = None
+
+    async def __aenter__(self) -> TestWebSocketSession:
+        """Start the WebSocket ASGI task and await ``websocket.accept``."""
+        scope: dict[str, object] = {
+            "type": "websocket",
+            "asgi": {"version": "3.0"},
+            "path": self._path,
+            "headers": [],
+        }
+        self._task = asyncio.create_task(
+            self._app(scope, self._in_queue.get, self._out_queue.put)
+        )
+        await self._in_queue.put({"type": "websocket.connect"})
+        event = await self._out_queue.get()
+        if event.get("type") != "websocket.accept":
+            raise RuntimeError(f"WebSocket handshake failed: {event}")
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        """Send ``websocket.disconnect`` and await handler completion."""
+        await self._in_queue.put({"type": "websocket.disconnect", "code": 1000})
+        if self._task is not None:
+            await self._task
+
+    async def send_json(self, data: object) -> None:
+        """Send a JSON-serialized text frame to the WebSocket gateway."""
+        await self._in_queue.put(
+            {"type": "websocket.receive", "text": json_lib.dumps(data)}
+        )
+
+    async def receive_json(self) -> object:
+        """Receive and decode one JSON text frame from the WebSocket gateway."""
+        event = await self._out_queue.get()
+        if event.get("type") != "websocket.send":
+            raise RuntimeError(f"Unexpected WebSocket frame: {event}")
+        return json_lib.loads(str(event.get("text", "")))
+
 
 def _parse_response(messages: list[dict[str, object]]) -> TestResponse:
     status_code = 500
@@ -273,4 +325,4 @@ def _parse_response(messages: list[dict[str, object]]) -> TestResponse:
     )
 
 
-__all__ = ["ASGIApp", "TestHttpClient", "TestResponse"]
+__all__ = ["ASGIApp", "TestHttpClient", "TestResponse", "TestWebSocketSession"]

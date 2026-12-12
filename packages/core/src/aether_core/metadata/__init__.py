@@ -9,13 +9,35 @@ from typing import TypeVar
 from aether_core.exceptions import ModuleDefinitionError
 
 T = TypeVar("T", bound=type)
+MetadataTargetT = TypeVar("MetadataTargetT", bound=object)
+
+
+@dataclass(frozen=True, slots=True)
+class DynamicModule:
+    """Programmatic module declaration returned by ``for_root``/``for_root_async``.
+
+    Attributes:
+        module: Base ``@Module`` class that owns the dynamic configuration.
+        imports: Additional modules imported by this dynamic module.
+        controllers: Controllers registered dynamically.
+        providers: Providers registered dynamically.
+        exports: Providers or modules re-exported to importing modules.
+        global_module: Whether exports are globally visible.
+    """
+
+    module: type
+    imports: tuple[type | DynamicModule, ...] = ()
+    controllers: tuple[type, ...] = ()
+    providers: tuple[object, ...] = ()
+    exports: tuple[object, ...] = ()
+    global_module: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class ModuleMetadata:
     """Immutable declarations used to compose one application module."""
 
-    imports: tuple[type, ...] = ()
+    imports: tuple[type | DynamicModule, ...] = ()
     controllers: tuple[type, ...] = ()
     providers: tuple[object, ...] = ()
     exports: tuple[object, ...] = ()
@@ -24,6 +46,7 @@ class ModuleMetadata:
 
 _METADATA_ATTRIBUTE = "__aether_module__"
 _GLOBAL_ATTRIBUTE = "__aether_global__"
+_CUSTOM_METADATA_ATTRIBUTE = "__aether_custom_metadata__"
 
 
 def Global() -> Callable[[T], T]:
@@ -65,7 +88,7 @@ def Global() -> Callable[[T], T]:
 
 def Module(
     *,
-    imports: Sequence[type] = (),
+    imports: Sequence[type | DynamicModule] = (),
     controllers: Sequence[type] = (),
     providers: Sequence[object] = (),
     exports: Sequence[object] = (),
@@ -127,4 +150,82 @@ def module_metadata(module_class: type) -> ModuleMetadata:
     return metadata
 
 
-__all__ = ["Global", "Module", "ModuleMetadata", "module_metadata"]
+def SetMetadata(
+    key: str,
+    value: object,
+) -> Callable[[MetadataTargetT], MetadataTargetT]:
+    """Attach custom key-value metadata to a controller class or route handler.
+
+    Args:
+        key: Metadata lookup key read via ``Reflector``.
+        value: Arbitrary metadata payload associated with ``key``.
+
+    Returns:
+        Decorator preserving the decorated class or callable type.
+    """
+
+    def decorate(target: MetadataTargetT) -> MetadataTargetT:
+        existing = getattr(target, _CUSTOM_METADATA_ATTRIBUTE, None)
+        merged: dict[str, object] = dict(existing) if isinstance(existing, dict) else {}
+        merged[key] = value
+        setattr(target, _CUSTOM_METADATA_ATTRIBUTE, merged)
+        return target
+
+    return decorate
+
+
+class Reflector:
+    """Read custom metadata attached by ``@SetMetadata`` on classes and handlers."""
+
+    def get(
+        self,
+        key: str,
+        target: object,
+        default: object = None,
+    ) -> object:
+        """Return the metadata value for ``key`` on ``target``, or ``default``."""
+        store = getattr(target, _CUSTOM_METADATA_ATTRIBUTE, None)
+        if isinstance(store, dict) and key in store:
+            return store[key]
+        return default
+
+    def get_all_and_override(
+        self,
+        key: str,
+        targets: Sequence[object],
+    ) -> object:
+        """Return the first defined metadata value across ``targets``."""
+        for target in targets:
+            store = getattr(target, _CUSTOM_METADATA_ATTRIBUTE, None)
+            if isinstance(store, dict) and key in store:
+                return store[key]
+        return None
+
+    def get_all_and_merge(
+        self,
+        key: str,
+        targets: Sequence[object],
+    ) -> list[object]:
+        """Merge list/tuple/scalar metadata values across ``targets``."""
+        merged: list[object] = []
+        for target in targets:
+            store = getattr(target, _CUSTOM_METADATA_ATTRIBUTE, None)
+            if not isinstance(store, dict) or key not in store:
+                continue
+            value = store[key]
+            if isinstance(value, (list, tuple, set)):
+                merged.extend(value)
+            else:
+                merged.append(value)
+        return merged
+
+
+__all__ = [
+    "DynamicModule",
+    "Global",
+    "Module",
+    "ModuleMetadata",
+    "Reflector",
+    "SetMetadata",
+    "module_metadata",
+]

@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, get_args, get_origin, get_type_hints
 
-from aether_core import Application
-from aether_core.metadata import module_metadata
+from aether_core import Application, ModuleGraph
+from aether_core.metadata import ModuleMetadata, module_metadata
 
 from aether_http.controllers import ControllerMetadata, RouteMetadata
 from aether_http.exceptions import HTTPException
@@ -61,6 +61,7 @@ class Route:
     filters: tuple[type, ...]
     security: tuple[str, ...]
     metadata: RouteMetadata
+    pipes: tuple[object, ...] = ()
 
 
 class Router:
@@ -84,15 +85,30 @@ class Router:
     @classmethod
     def from_application(cls, application: Application) -> Router:
         """Compile route declarations from the application's module graph."""
-        return cls.from_modules(application.graph.modules)
+        return cls.from_graph(application.graph)
+
+    @classmethod
+    def from_graph(cls, graph: ModuleGraph) -> Router:
+        """Compile route declarations from a ``ModuleGraph``."""
+        return cls._compile(graph.modules, graph.metadata_for)
 
     @classmethod
     def from_modules(cls, modules: Sequence[type]) -> Router:
         """Compile route declarations from an already discovered module graph."""
+        return cls._compile(modules, module_metadata)
+
+    @classmethod
+    def _compile(
+        cls,
+        modules: Sequence[type],
+        metadata_lookup: Callable[[type], ModuleMetadata],
+    ) -> Router:
         routes: list[Route] = []
         for module in modules:
-            metadata = module_metadata(module)
+            metadata = metadata_lookup(module)
             for controller in metadata.controllers:
+                if getattr(controller, "__aether_ws_gateway__", None) is not None:
+                    continue
                 controller_metadata = getattr(controller, "__aether_controller__", None)
                 if not isinstance(controller_metadata, ControllerMetadata):
                     raise ValueError(
@@ -103,6 +119,7 @@ class Router:
                     getattr(controller, "__aether_interceptors__", ())
                 )
                 class_filters = tuple(getattr(controller, "__aether_filters__", ()))
+                class_pipes = tuple(getattr(controller, "__aether_pipes__", ()))
                 class_security = tuple(getattr(controller, "__aether_security__", ()))
                 for handler_name, function in inspect.getmembers(
                     controller, predicate=inspect.isfunction
@@ -148,6 +165,10 @@ class Router:
                                 *tuple(getattr(function, "__aether_security__", ())),
                             ),
                             metadata=route_metadata,
+                            pipes=(
+                                *class_pipes,
+                                *tuple(getattr(function, "__aether_pipes__", ())),
+                            ),
                         )
                     )
         return cls(routes)

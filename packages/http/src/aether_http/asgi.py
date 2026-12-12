@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import inspect
 import logging
-import types
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, is_dataclass
 from enum import Enum
-from typing import Protocol, Union, get_args, get_origin, get_type_hints
+from typing import Literal, Protocol, get_type_hints
 
 from aether_core import Application, ApplicationState
+from aether_di import ProviderNotFoundError
 
+from aether_http.context import ExecutionContext
 from aether_http.exceptions import HTTPException, RequestValidationError
 from aether_http.openapi import (
     OpenAPIConfig,
@@ -21,9 +21,15 @@ from aether_http.openapi import (
     redoc_html,
     swagger_ui_html,
 )
+from aether_http.pipes import ArgumentMetadata, ValidationPipe
 from aether_http.requests import Request
 from aether_http.responses import JSONResponse, Response, TextResponse
 from aether_http.routing import ParameterPlan, ParameterSource, Route, Router
+from aether_http.websockets import (
+    WebSocketRoute,
+    WebSocketSession,
+    collect_websocket_routes,
+)
 
 logger = logging.getLogger("aether.http")
 
@@ -77,6 +83,7 @@ class ASGIAdapter:
             description=description,
         )
         self._router: Router | None = None
+        self._ws_routes: dict[str, WebSocketRoute] = {}
         self._openapi_document: dict[str, object] | None = None
         self._middlewares: list[type | object] = []
         self._startup_lock = asyncio.Lock()
@@ -99,6 +106,9 @@ class ASGIAdapter:
             return
         if scope_type == "http":
             await self._handle_http(scope, receive, send)
+            return
+        if scope_type == "websocket":
+            await self._handle_websocket(scope, receive, send)
             return
         raise ValueError(f"Unsupported ASGI scope type: {scope_type!r}")
 
@@ -189,6 +199,12 @@ class ASGIAdapter:
                     )
                 generator = OpenAPIGenerator(router.routes, self._openapi_config)
                 self._openapi_document = generator.document()
+                self._ws_routes = collect_websocket_routes(
+                    self.application.graph.modules,
+                    lambda module_cls: (
+                        self.application.graph.metadata_for(module_cls).controllers
+                    ),
+                )
                 self._router = router
             except BaseException:
                 if started_here:
@@ -240,12 +256,64 @@ class ASGIAdapter:
         route, path_params = self._router.match(request.method, request.path)
         return await self._execute_route(route, path_params, request)
 
+    async def _handle_websocket(
+        self,
+        scope: ASGIScope,
+        receive: ASGIReceive,
+        send: ASGISend,
+    ) -> None:
+        await self._ensure_started()
+        path = str(scope.get("path", "/"))
+        ws_route = self._ws_routes.get(path)
+        if ws_route is None:
+            await send({"type": "websocket.close", "code": 4404})
+            return
+        session = WebSocketSession(scope, receive, send)
+        async with self.application.container.request_context():
+            gateway: object = await self.application.container.resolve_in_module(
+                ws_route.gateway, ws_route.module
+            )
+            if ws_route.connect_handler is not None:
+                on_connect = getattr(gateway, ws_route.connect_handler)
+                await _maybe_await(on_connect(session))
+            if not session.accepted:
+                await session.accept()
+            while not session.closed:
+                event = await session.receive()
+                if event.get("type") == "websocket.disconnect":
+                    session.closed = True
+                    break
+                text = event.get("text")
+                if not isinstance(text, str):
+                    continue
+                try:
+                    import json as json_lib
+
+                    payload = json_lib.loads(text)
+                except ValueError:
+                    await session.send_json({"error": "Invalid JSON frame"})
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                event_name = payload.get("event")
+                if isinstance(event_name, str) and event_name in ws_route.handlers:
+                    handler_name = ws_route.handlers[event_name]
+                    handler = getattr(gateway, handler_name)
+                    reply = await _maybe_await(handler(session, payload.get("data")))
+                    if reply is not None:
+                        await session.send_json(reply)
+
     async def _execute_route(
         self,
         route: Route,
         path_params: dict[str, str],
         request: Request,
     ) -> Response:
+        context = ExecutionContext(
+            controller_class=route.controller,
+            handler=route.handler_function,
+            request=request,
+        )
         try:
             for guard_type in route.guards:
                 guard: object = await self.application.container.resolve_in_module(
@@ -256,7 +324,10 @@ class ASGIAdapter:
                     raise TypeError(
                         f"Guard {guard_type.__qualname__} needs can_activate(request)"
                     )
-                allowed = await _maybe_await(can_activate(request))
+                guard_arg: object = (
+                    context if _expects_execution_context(can_activate) else request
+                )
+                allowed = await _maybe_await(can_activate(guard_arg))
                 if not allowed:
                     raise HTTPException(403, "Forbidden")
 
@@ -264,10 +335,23 @@ class ASGIAdapter:
                 route.controller, route.module
             )
             handler = getattr(controller, route.handler_name)
+            pipes: list[object] = []
+            for pipe_entry in route.pipes:
+                if isinstance(pipe_entry, type):
+                    try:
+                        pipes.append(
+                            await self.application.container.resolve_in_module(
+                                pipe_entry, route.module
+                            )
+                        )
+                    except ProviderNotFoundError:
+                        pipes.append(pipe_entry())
+                else:
+                    pipes.append(pipe_entry)
 
             async def invoke_handler() -> object:
                 arguments = await _bind_parameters(
-                    route.parameters, path_params, request
+                    route.parameters, path_params, request, pipes=pipes
                 )
                 result = handler(**arguments)
                 return await _maybe_await(result)
@@ -286,12 +370,16 @@ class ASGIAdapter:
                         "intercept(request, next_handler)"
                     )
                 previous_handler = next_handler
+                intercept_arg: object = (
+                    context if _expects_execution_context(intercept) else request
+                )
 
                 async def intercepted(
                     intercept_method: Callable[..., object] = intercept,
+                    first_arg: object = intercept_arg,
                     next_method: NextHandler = previous_handler,
                 ) -> object:
-                    return await _maybe_await(intercept_method(request, next_method))
+                    return await _maybe_await(intercept_method(first_arg, next_method))
 
                 next_handler = intercepted
 
@@ -336,8 +424,11 @@ async def _bind_parameters(
     plans: tuple[ParameterPlan, ...],
     path_params: dict[str, str],
     request: Request,
+    *,
+    pipes: Sequence[object] = (),
 ) -> dict[str, object]:
     arguments: dict[str, object] = {}
+    default_pipe = ValidationPipe()
     for plan in plans:
         if plan.source is ParameterSource.REQUEST:
             arguments[plan.name] = request
@@ -353,6 +444,25 @@ async def _bind_parameters(
         else:
             raise RuntimeError(f"Unsupported parameter source {plan.source!r}")
 
+        source_kind: Literal["body", "query", "param", "header", "custom"] = (
+            "param"
+            if plan.source is ParameterSource.PATH
+            else "query"
+            if plan.source is ParameterSource.QUERY
+            else "header"
+            if plan.source is ParameterSource.HEADER
+            else "body"
+        )
+        arg_meta = ArgumentMetadata(
+            type=source_kind,
+            metatype=plan.annotation,
+            data=plan.source_name,
+        )
+        for pipe in pipes:
+            transform = getattr(pipe, "transform", None)
+            if callable(transform):
+                value = await _maybe_await(transform(value, arg_meta))
+
         if value is None:
             if plan.required:
                 raise RequestValidationError(
@@ -360,78 +470,19 @@ async def _bind_parameters(
                 )
             arguments[plan.name] = plan.default
             continue
-        arguments[plan.name] = _convert_value(value, plan.annotation, plan.source_name)
+        arguments[plan.name] = default_pipe.transform(value, arg_meta)
     return arguments
 
 
-def _convert_value(value: object, annotation: object, name: str) -> object:
-    origin = get_origin(annotation)
-    arguments = get_args(annotation)
-    if origin in (types.UnionType, Union):
-        choices = [item for item in arguments if item is not type(None)]
-        if value is None:
-            if len(choices) < len(arguments):
-                return None
-            raise RequestValidationError(f"Value for {name!r} cannot be null")
-        if len(choices) == 1:
-            annotation = choices[0]
-            origin = get_origin(annotation)
-    elif value is None:
-        raise RequestValidationError(f"Value for {name!r} cannot be null")
-
+def _expects_execution_context(callable_obj: Callable[..., object]) -> bool:
     try:
-        if annotation is object:
-            return value
-        if annotation is bool:
-            lowered = str(value).lower()
-            if lowered in {"true", "1", "yes", "on"}:
-                return True
-            if lowered in {"false", "0", "no", "off"}:
-                return False
-            raise ValueError("expected true or false")
-        if isinstance(annotation, type) and issubclass(annotation, Enum):
-            return annotation(value)
-        if isinstance(annotation, type) and is_dataclass(annotation):
-            if not isinstance(value, Mapping):
-                raise ValueError("expected a JSON object")
-            hints = get_type_hints(annotation, include_extras=True)
-            field_names = {item.name for item in dataclasses.fields(annotation)}
-            unknown_fields = set(value) - field_names
-            if unknown_fields:
-                raise ValueError(
-                    f"unexpected field(s): {', '.join(sorted(unknown_fields))}"
-                )
-            converted = {
-                field_name: _convert_value(
-                    field_value,
-                    hints.get(field_name, object),
-                    f"{name}.{field_name}",
-                )
-                for field_name, field_value in value.items()
-            }
-            return annotation(**converted)
-        if annotation is str:
-            return str(value)
-        if annotation is int:
-            if isinstance(value, bool):
-                raise ValueError("expected int, got bool")
-            if isinstance(value, int):
-                return value
-            return int(str(value))
-        if annotation is float:
-            if isinstance(value, bool):
-                raise ValueError("expected float, got bool")
-            if isinstance(value, (int, float)):
-                return float(value)
-            return float(str(value))
-        if origin is list and isinstance(value, list):
-            item_type: object = arguments[0] if arguments else object
-            return [_convert_value(item, item_type, name) for item in value]
-        if origin is dict and isinstance(value, Mapping):
-            return dict(value)
-        return value
-    except (NameError, TypeError, ValueError) as error:
-        raise RequestValidationError(f"Invalid value for {name!r}: {error}") from error
+        hints = get_type_hints(callable_obj)
+    except (AttributeError, NameError, TypeError):
+        return False
+    params = list(inspect.signature(callable_obj).parameters.values())
+    if not params:
+        return False
+    return hints.get(params[0].name) is ExecutionContext
 
 
 def _to_response(value: object, default_status: int = 200) -> Response:

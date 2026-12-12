@@ -99,6 +99,10 @@ class PublicMetadataTests(unittest.TestCase):
             "config": "aether_config",
             "cli": "aether_cli",
             "testing": "aether_testing",
+            "events": "aether_events",
+            "jobs": "aether_jobs",
+            "integrations/database": "aether_database",
+            "integrations/redis": "aether_redis",
         }
         for directory, import_name in packages.items():
             package_root = ROOT / "packages" / directory
@@ -136,6 +140,10 @@ class PublicMetadataTests(unittest.TestCase):
                 "config",
                 "cli",
                 "testing",
+                "events",
+                "jobs",
+                "integrations/database",
+                "integrations/redis",
             )
         }
         pyright_paths = set(config["tool"]["pyright"]["extraPaths"])
