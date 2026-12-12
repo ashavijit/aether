@@ -185,6 +185,20 @@ class HttpE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(updated.status_code, 200)
             self.assertEqual(updated.json()["name"], "Grace Hopper")  # type: ignore[index]
 
+            patched = await client.patch(
+                "/users/1",
+                json={"name": "Rear Admiral Grace Hopper"},
+            )
+            self.assertEqual(patched.status_code, 200)
+            self.assertEqual(
+                patched.json(),
+                {
+                    "id": 1,
+                    "name": "Rear Admiral Grace Hopper",
+                    "email": "grace@example.test",
+                },
+            )
+
             deleted = await client.delete("/users/1")
             self.assertEqual(deleted.status_code, 204)
             self.assertEqual(deleted.body, b"")

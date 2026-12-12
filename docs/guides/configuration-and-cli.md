@@ -39,12 +39,11 @@ uv run aether inspect routes
 uv run aether dev
 ```
 
-`aether dev` enables Uvicorn reload. For production, set `environment` to `production`, configure the bind address and worker count, resolve dependencies, write the Aether lock, install in locked mode, then start:
+`aether dev` enables Uvicorn reload. For production, run `aether prod` to generate/update `aether.config.json` with `environment: "production"` and write `aether.lock`, then install and start:
 
 ```bash
-uv lock
-uv run aether lock
-uv run aether install
+uv run aether prod --app examples.modular_api.main:app --host 0.0.0.0 --port 8000 --workers 2
+uv run aether install          # or: aether install --from-lock
 uv run aether start
 ```
 
@@ -52,6 +51,6 @@ uv run aether start
 
 This workspace does not yet contain generated `uv.lock` or `aether.lock` files: the implementation environment has no `uv` executable, so exact third-party versions and artifact hashes cannot be resolved here. Install `uv`, generate both locks with the commands above, and commit them before production deployment. `aether start` requires the manifest to declare `environment: "production"` and always verifies the lock.
 
-`aether new NAME` creates a small installable project skeleton. `aether generate module|controller|service|middleware NAME` writes a focused Python component beside the configured app package; generated controllers and middleware need the optional HTTP distribution. `aether inspect` reads module declarations without starting providers; route inspection requires `aether-http`.
+`aether new NAME` creates a modular Nest-like project skeleton (`app_module.py`, `app_controller.py`, `app_service.py`, `main.py`, `tests/test_app_e2e.py`, `aether.config.json`, `pyproject.toml`). `aether generate` (alias `g`) supports `module`, `controller`, `service`, `middleware`, `guard`, `interceptor`, `filter`, and `resource` (scaffolding a full feature folder with DTOs and entities). `aether inspect` reads module declarations without starting providers; route inspection requires `aether-http`. You can also invoke the CLI via `python -m aether_cli`.
 
 See the [HTTP guide](http.md) for the runnable modular CRUD application and its API documentation.

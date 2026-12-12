@@ -11,6 +11,7 @@ from examples.modular_api.persistence.repositories.user_repository import (
     UserRepository,
 )
 from examples.modular_api.users.dto.create_user_dto import CreateUserDto
+from examples.modular_api.users.dto.patch_user_dto import PatchUserDto
 from examples.modular_api.users.dto.update_user_dto import UpdateUserDto
 from examples.modular_api.users.entities.user import User
 
@@ -42,6 +43,15 @@ class UsersService:
         """Replace a user's editable fields, or raise HTTP 404."""
         await self.get_user(user_id)
         return await self._repository.replace(
+            user_id,
+            name=payload.name,
+            email=payload.email,
+        )
+
+    async def patch_user(self, user_id: int, payload: PatchUserDto) -> User:
+        """Partially update a user's fields, or raise HTTP 404."""
+        await self.get_user(user_id)
+        return await self._repository.patch(
             user_id,
             name=payload.name,
             email=payload.email,

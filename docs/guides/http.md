@@ -82,7 +82,7 @@ class AppModule:
 app = ASGIAdapter(Application.create(AppModule, title="Users API", version="1.0"))
 ```
 
-Controllers are registered in `Module.controllers`; they are instantiated through DI and may inject providers owned by that module or exported from imported modules. `Param`, `Query`, `Header`, and `Body` use `Annotated`. Path names can be inferred from the handler parameter; unmarked non-path values are query parameters. JSON bodies support dataclasses and basic scalar conversion. Pydantic is not currently built in.
+Controllers are registered in `Module.controllers`; they are instantiated through DI and may inject providers owned by that module or exported from imported modules. Decorators `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, and `@HttpCode` declare routes and status codes. `Param`, `Query`, `Header`, and `Body` use `Annotated`. Path names can be inferred from the handler parameter; unmarked non-path values are query parameters. JSON bodies support dataclasses and basic scalar conversion. Pydantic is not currently built in.
 
 ## Guards, interceptors, and filters
 
@@ -146,7 +146,7 @@ uv pip install -e 'packages/aether[server]'
 uv run uvicorn examples.modular_api.main:app --reload
 ```
 
-The example supports create, list, read, replace, and delete operations:
+The example supports create, list, read, replace, partial update (`PATCH`), and delete operations:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/users \
@@ -157,7 +157,12 @@ curl http://127.0.0.1:8000/users/1
 curl -X PUT http://127.0.0.1:8000/users/1 \
   -H 'content-type: application/json' \
   -d '{"name":"Ada Lovelace","email":"ada@example.test"}'
+curl -X PATCH http://127.0.0.1:8000/users/1 \
+  -H 'content-type: application/json' \
+  -d '{"name":"Augusta Ada King"}'
 curl -X DELETE http://127.0.0.1:8000/users/1
 ```
+
+For end-to-end testing without starting a network server, use `TestApplication.create_http_client()` or `TestHttpClient` from `aether-testing`.
 
 The API reference is available at `/docs`, `/redoc`, and `/openapi.json`. `HEAD` requests match `GET` routes and suppress the body while retaining its content length; `204` and `304` responses omit the body and content-length header.

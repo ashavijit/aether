@@ -6,9 +6,20 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from aether_http import Body, Controller, Delete, Get, Param, Post, Put
+from aether_http import (
+    ApiResponse,
+    Body,
+    Controller,
+    Delete,
+    Get,
+    Param,
+    Patch,
+    Post,
+    Put,
+)
 
 from examples.modular_api.users.dto.create_user_dto import CreateUserDto
+from examples.modular_api.users.dto.patch_user_dto import PatchUserDto
 from examples.modular_api.users.dto.update_user_dto import UpdateUserDto
 from examples.modular_api.users.entities.user import User
 from examples.modular_api.users.users_service import UsersService
@@ -28,6 +39,7 @@ class UsersController:
         return await self._users.list_users()
 
     @Get("/{user_id}")
+    @ApiResponse(404, description="User not found")
     async def get_user(self, user_id: Annotated[int, Param()]) -> User:
         """Get one user by identifier."""
         return await self._users.get_user(user_id)
@@ -38,6 +50,7 @@ class UsersController:
         return await self._users.create_user(payload)
 
     @Put("/{user_id}")
+    @ApiResponse(404, description="User not found")
     async def update_user(
         self,
         user_id: Annotated[int, Param()],
@@ -45,6 +58,16 @@ class UsersController:
     ) -> User:
         """Replace a user's name and email."""
         return await self._users.update_user(user_id, payload)
+
+    @Patch("/{user_id}")
+    @ApiResponse(404, description="User not found")
+    async def patch_user(
+        self,
+        user_id: Annotated[int, Param()],
+        payload: Annotated[PatchUserDto, Body()],
+    ) -> User:
+        """Partially update a user's name or email."""
+        return await self._users.patch_user(user_id, payload)
 
     @Delete("/{user_id}")
     async def delete_user(self, user_id: Annotated[int, Param()]) -> None:

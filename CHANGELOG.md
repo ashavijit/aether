@@ -22,6 +22,13 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- Removed all `typing.Any` usages across packages and enforced zero `Any` in architecture tests.
+- Modularized `aether-cli`, `aether-config`, and `aether-testing` into focused submodules.
+- Added `@Global()`, `@HttpCode()`, and lifecycle protocols (`OnModuleInit`, `OnModuleDestroy`, `OnApplicationBootstrap`, `OnApplicationShutdown`).
+- Added `TestHttpClient` and `TestResponse` in `aether-testing` plus `tests/e2e/` HTTP and CLI E2E test suites.
+- Added `aether prod`, `aether install --from-lock`, `aether g resource|guard|interceptor|filter`, and `python -m aether_cli`.
+- Updated `examples/modular_api` with `PATCH /users/{user_id}`, `PatchUserDto`, `@ApiResponse(404)`, and `on_module_destroy`.
+- Added `docs/reference/public-api.md`, `scripts/check.py`, `.gitignore`, and `.github/workflows/ci.yml`.
 - Added the modular in-memory CRUD HTTP example and its ASGI behavior coverage.
 - Clarified `HEAD` and no-content response behavior in the HTTP guide.
 - Added package source paths for Pyright/Pylance and mypy across all distributions.

@@ -39,6 +39,27 @@ class UserRepository:
         self._users[user.id] = user
         return user
 
+    async def patch(
+        self,
+        user_id: int,
+        *,
+        name: str | None = None,
+        email: str | None = None,
+    ) -> User:
+        """Partially update editable fields on an existing user."""
+        existing = self._users[user_id]
+        updated = User(
+            id=user_id,
+            name=name if name is not None else existing.name,
+            email=email if email is not None else existing.email,
+        )
+        self._users[user_id] = updated
+        return updated
+
     async def delete(self, user_id: int) -> None:
         """Remove a user record from the repository."""
         del self._users[user_id]
+
+    async def on_module_destroy(self) -> None:
+        """Clear in-memory records on application shutdown."""
+        self._users.clear()

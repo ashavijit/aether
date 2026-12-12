@@ -95,20 +95,21 @@ Unambiguous class annotations can be injected directly. Use `Annotated` plus `In
 
 - `Scope.SINGLETON` is the default and lives until application shutdown.
 - `Scope.TRANSIENT` creates a new object per resolution. Cleanup belongs to the owning resolution/application scope.
-- `Scope.REQUEST` is available inside `async with app.container.request_context()`. It cannot be retained by a singleton.
-
-Core has no HTTP request context yet. The request scope context manager exists for direct use and will be connected to HTTP in a later phase.
+- `Scope.REQUEST` is available inside `async with app.container.request_context()` and is automatically bound per HTTP request when using `aether-http`. It cannot be retained by a singleton.
 
 ## Module visibility
 
-A module can resolve its own providers and exported providers from modules it directly imports. Imported module internals remain private. Re-export a dependency explicitly to pass it through another module. `global_module=True` makes that module's declared exports visible to every module in the application; prefer ordinary imports.
+A module can resolve its own providers and exported providers from modules it directly imports. Imported module internals remain private. Re-export a dependency explicitly to pass it through another module. Decorate a module with `@Global()` (or pass `global_module=True`) to make its declared exports visible to every module in the application; prefer ordinary imports.
 
 ## Lifecycle hooks
 
-Singleton providers may define async hooks:
+Singleton providers may implement the lifecycle protocols `OnModuleInit`, `OnApplicationBootstrap`, `OnModuleDestroy`, and `OnApplicationShutdown`:
 
 ```python
-class DatabasePool:
+from aether import OnApplicationShutdown, OnModuleInit
+
+
+class DatabasePool(OnModuleInit, OnApplicationShutdown):
     async def on_module_init(self) -> None:
         await self.connect()
 

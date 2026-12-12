@@ -3,13 +3,13 @@
 
 # Aether
 
-Aether is a modular, async-first Python application framework. Its foundation is explicit module composition, constructor dependency injection, and deterministic application lifecycle management.
+Aether is a modular, async-first, Nest-inspired Python application framework. Its foundation is explicit module composition, constructor dependency injection, and deterministic application lifecycle management, with zero `typing.Any` in framework code.
 
-The repository is a Python workspace. Packages are independently buildable under `packages/`; the `aether` package is the convenient public facade. Optional packages provide ASGI HTTP, typed configuration, CLI commands, and testing helpers.
+The repository is a Python workspace. Packages are independently buildable under `packages/`; the `aether` package is the public facade. Optional packages provide ASGI HTTP, typed configuration, CLI commands, and E2E testing helpers.
 
 ## Status
 
-Core modules, dependency injection, lifecycle management, typed configuration, and initial CLI commands are implemented. The optional HTTP package provides controller routing, request binding, OpenAPI, Swagger UI, and ReDoc. The CRUD example demonstrates feature modules, DTOs, service injection, and a repository boundary; persistent database adapters remain planned.
+Core modules (`@Module`, `@Global`), constructor DI, lifecycle protocols (`OnModuleInit`, `OnModuleDestroy`, `OnApplicationBootstrap`, `OnApplicationShutdown`), typed configuration, and modular CLI commands (`new`, `generate`/`g`, `inspect`, `config-check`, `prod`, `lock`, `install`, `dev`, `start`) are implemented. The optional HTTP package provides controller routing (`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@HttpCode`), parameter binding, guards, interceptors, middleware, exception filters, OpenAPI 3.1, Swagger UI, and ReDoc. `aether-testing` provides `TestApplication` and `TestHttpClient` for in-process E2E testing.
 
 Python's `asyncio` is part of the standard library and does not need separate installation. An ASGI server such as Uvicorn is optional and can be installed with the `server` extra.
 
@@ -18,9 +18,20 @@ Python's `asyncio` is part of the standard library and does not need separate in
 Python 3.12+ is required. With [uv](https://docs.astral.sh/uv/), install the workspace and development tools with:
 
 ```bash
-uv sync --all-packages --group dev
+uv sync --all-packages --all-extras --group dev
 ```
 
-See [BUILD_PLAN.md](BUILD_PLAN.md), [STRUCTURE_AND_FEATURES.md](STRUCTURE_AND_FEATURES.md), and [AGENTS.md](AGENTS.md) before making framework changes.
+Run the local check script (formatting, linting, typing when installed, plus unit, architecture, and E2E tests):
 
-The [HTTP guide](docs/guides/http.md) covers Swagger/OpenAPI and the modular CRUD example. The [configuration and CLI guide](docs/guides/configuration-and-cli.md) describes `aether.config.json`, production locks, and project commands.
+```bash
+python3 scripts/check.py
+```
+
+## Documentation
+
+- [Public API Reference](docs/reference/public-api.md)
+- [Core and DI Guide](docs/guides/core.md)
+- [HTTP and OpenAPI Guide](docs/guides/http.md)
+- [Configuration and CLI Guide](docs/guides/configuration-and-cli.md)
+- [Editor Setup](docs/guides/editor-setup.md)
+- See [BUILD_PLAN.md](BUILD_PLAN.md), [STRUCTURE_AND_FEATURES.md](STRUCTURE_AND_FEATURES.md), and [AGENTS.md](AGENTS.md) before making framework changes.
