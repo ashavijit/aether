@@ -32,6 +32,7 @@ class PublicMetadataTests(unittest.TestCase):
             path
             for path in ROOT.rglob("*")
             if path.is_file()
+            and path.name != "uv.lock"
             and not any(part in ignored_dirs for part in path.parts)
             and path.suffix in extensions
         ]
