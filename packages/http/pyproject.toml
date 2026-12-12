@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether-http"
+dynamic = ["version"]
+description = "ASGI integration for Aether applications"
+requires-python = ">=3.12"
+dependencies = ["aether-core>=0.1.0"]
+
+[project.optional-dependencies]
+server = ["uvicorn>=0.30"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "aether_http.__version__" }
+
+[tool.setuptools.package-data]
+aether_http = ["py.typed"]

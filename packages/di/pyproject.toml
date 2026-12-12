@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether-di"
+dynamic = ["version"]
+description = "Dependency injection container for Aether"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "aether_di.__version__" }
+
+[tool.setuptools.package-data]
+aether_di = ["py.typed"]

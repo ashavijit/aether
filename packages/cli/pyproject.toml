@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether-cli"
+dynamic = ["version"]
+description = "Command-line tools for Aether projects"
+requires-python = ">=3.12"
+dependencies = ["aether-config>=0.1.0", "aether-core>=0.1.0"]
+
+[project.optional-dependencies]
+http = ["aether-http>=0.1.0"]
+server = ["aether-http[server]>=0.1.0"]
+
+[project.scripts]
+aether = "aether_cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "aether_cli.__version__" }
+
+[tool.setuptools.package-data]
+aether_cli = ["py.typed"]

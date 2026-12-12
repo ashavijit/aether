@@ -1,0 +1,16 @@
+// Copyright (c) 2026 Aether contributors.
+// Version: 0.1.0
+{
+  "include": ["packages", "tests", "examples"],
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "basic",
+  "extraPaths": [
+    "packages/aether/src",
+    "packages/core/src",
+    "packages/di/src",
+    "packages/http/src",
+    "packages/config/src",
+    "packages/cli/src",
+    "packages/testing/src"
+  ]
+}

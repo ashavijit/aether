@@ -1,0 +1,289 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+"""Compile controller declarations into a deterministic route table."""
+
+from __future__ import annotations
+
+import inspect
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Annotated, get_args, get_origin, get_type_hints
+
+from aether_core import Application
+from aether_core.metadata import module_metadata
+from aether_http.controllers import ControllerMetadata, RouteMetadata
+from aether_http.exceptions import HTTPException
+from aether_http.requests import Body, Header, Param, Query, Request
+
+
+class ParameterSource(StrEnum):
+    """Source used to resolve one controller method parameter."""
+
+    PATH = "path"
+    QUERY = "query"
+    HEADER = "header"
+    BODY = "body"
+    REQUEST = "request"
+
+
+@dataclass(frozen=True, slots=True)
+class ParameterPlan:
+    """Bootstrap-compiled binding for a controller parameter."""
+
+    name: str
+    source: ParameterSource
+    annotation: object
+    source_name: str
+    required: bool
+    default: object = inspect.Parameter.empty
+
+
+@dataclass(frozen=True, slots=True)
+class Route:
+    """Compiled HTTP route with controller and request-binding metadata."""
+
+    method: str
+    path: str
+    pattern: re.Pattern[str]
+    path_parameter_names: tuple[str, ...]
+    module: type
+    controller: type
+    handler_name: str
+    handler_function: Callable[..., object]
+    response_annotation: object
+    parameters: tuple[ParameterPlan, ...]
+    tags: tuple[str, ...]
+    guards: tuple[type, ...]
+    interceptors: tuple[type, ...]
+    filters: tuple[type, ...]
+    security: tuple[str, ...]
+    metadata: RouteMetadata
+
+
+class Router:
+    """Match HTTP paths against routes compiled from imported modules."""
+
+    def __init__(self, routes: Sequence[Route]) -> None:
+        """Create a route table and reject duplicate method/path pairs."""
+        route_keys: set[tuple[str, str]] = set()
+        for route in routes:
+            key = (route.method, route.path)
+            if key in route_keys:
+                raise ValueError(f"Duplicate HTTP route {route.method} {route.path}")
+            route_keys.add(key)
+        self.routes = tuple(
+            sorted(
+                routes,
+                key=lambda item: (-_static_segment_count(item.path), item.path),
+            )
+        )
+
+    @classmethod
+    def from_application(cls, application: Application) -> Router:
+        """Compile route declarations from the application's module graph."""
+        return cls.from_modules(application.graph.modules)
+
+    @classmethod
+    def from_modules(cls, modules: Sequence[type]) -> Router:
+        """Compile route declarations from an already discovered module graph."""
+        routes: list[Route] = []
+        for module in modules:
+            metadata = module_metadata(module)
+            for controller in metadata.controllers:
+                controller_metadata = getattr(
+                    controller, "__aether_controller__", None
+                )
+                if not isinstance(controller_metadata, ControllerMetadata):
+                    raise ValueError(
+                        f"Controller {controller.__qualname__} needs @Controller"
+                    )
+                class_guards = tuple(getattr(controller, "__aether_guards__", ()))
+                class_interceptors = tuple(
+                    getattr(controller, "__aether_interceptors__", ())
+                )
+                class_filters = tuple(getattr(controller, "__aether_filters__", ()))
+                class_security = tuple(getattr(controller, "__aether_security__", ()))
+                for handler_name, function in inspect.getmembers(
+                    controller, predicate=inspect.isfunction
+                ):
+                    route_metadata = getattr(function, "__aether_route__", None)
+                    if not isinstance(route_metadata, RouteMetadata):
+                        continue
+                    full_path = _join_path(
+                        controller_metadata.prefix, route_metadata.path
+                    )
+                    pattern, path_names = _compile_path(full_path)
+                    parameters = _compile_parameters(function, path_names)
+                    return_annotation = _handler_return_annotation(function)
+                    routes.append(
+                        Route(
+                            method=route_metadata.method,
+                            path=full_path,
+                            pattern=pattern,
+                            path_parameter_names=path_names,
+                            module=module,
+                            controller=controller,
+                            handler_name=handler_name,
+                            handler_function=function,
+                            response_annotation=return_annotation,
+                            parameters=parameters,
+                            tags=controller_metadata.tags,
+                            guards=(
+                                *class_guards,
+                                *tuple(getattr(function, "__aether_guards__", ())),
+                            ),
+                            interceptors=(
+                                *class_interceptors,
+                                *tuple(
+                                    getattr(function, "__aether_interceptors__", ())
+                                ),
+                            ),
+                            filters=(
+                                *class_filters,
+                                *tuple(getattr(function, "__aether_filters__", ())),
+                            ),
+                            security=(
+                                *class_security,
+                                *tuple(getattr(function, "__aether_security__", ())),
+                            ),
+                            metadata=route_metadata,
+                        )
+                    )
+        return cls(routes)
+
+    def match(self, method: str, path: str) -> tuple[Route, dict[str, str]]:
+        """Return the matching route and path values or raise 404/405."""
+        method = method.upper()
+        path_matches: list[Route] = []
+        for route in self.routes:
+            matched = route.pattern.fullmatch(path)
+            if matched is None:
+                continue
+            path_matches.append(route)
+            if route.method == method or (method == "HEAD" and route.method == "GET"):
+                return route, matched.groupdict()
+        if path_matches:
+            allowed = sorted({route.method for route in path_matches})
+            raise HTTPException(405, f"Method not allowed; allowed: {', '.join(allowed)}")
+        raise HTTPException(404, "Not Found")
+
+
+def _compile_parameters(
+    function: Callable[..., object],
+    path_parameter_names: tuple[str, ...],
+) -> tuple[ParameterPlan, ...]:
+    try:
+        signature = inspect.signature(function)
+        hints = get_type_hints(function, include_extras=True)
+    except (TypeError, ValueError, NameError) as error:
+        raise ValueError(
+            f"Cannot inspect controller handler {function.__qualname__}: {error}"
+        ) from error
+
+    plans: list[ParameterPlan] = []
+    for parameter in signature.parameters.values():
+        if parameter.name in {"self", "cls"}:
+            continue
+        if parameter.kind in (
+            inspect.Parameter.VAR_POSITIONAL,
+            inspect.Parameter.VAR_KEYWORD,
+        ):
+            raise ValueError(
+                f"Variadic parameter {parameter.name!r} is not supported in "
+                f"{function.__qualname__}"
+            )
+        annotation = hints.get(parameter.name, parameter.annotation)
+        if annotation is inspect.Parameter.empty:
+            raise ValueError(
+                f"Parameter {function.__qualname__}.{parameter.name} needs a type "
+                "annotation"
+            )
+        base_type, marker = _annotation_marker(annotation)
+        if base_type is Request:
+            source, source_name = ParameterSource.REQUEST, parameter.name
+        elif isinstance(marker, Param):
+            source = ParameterSource.PATH
+            source_name = marker.name or parameter.name
+        elif isinstance(marker, Query):
+            source = ParameterSource.QUERY
+            source_name = marker.name or parameter.name
+        elif isinstance(marker, Header):
+            source = ParameterSource.HEADER
+            source_name = (marker.name or parameter.name).lower().replace("_", "-")
+        elif isinstance(marker, Body):
+            source, source_name = ParameterSource.BODY, parameter.name
+        elif parameter.name in path_parameter_names:
+            source, source_name = ParameterSource.PATH, parameter.name
+        else:
+            source, source_name = ParameterSource.QUERY, parameter.name
+
+        if source is ParameterSource.PATH and source_name not in path_parameter_names:
+            raise ValueError(
+                f"Path parameter {source_name!r} is not declared in route "
+                f"{function.__qualname__}"
+            )
+        plans.append(
+            ParameterPlan(
+                name=parameter.name,
+                source=source,
+                annotation=base_type,
+                source_name=source_name,
+                required=parameter.default is inspect.Parameter.empty,
+                default=parameter.default,
+            )
+        )
+    return tuple(plans)
+
+
+def _handler_return_annotation(function: Callable[..., object]) -> object:
+    try:
+        return get_type_hints(function, include_extras=True).get(
+            "return", inspect.signature(function).return_annotation
+        )
+    except (TypeError, ValueError, NameError) as error:
+        raise ValueError(
+            f"Cannot inspect return annotation for {function.__qualname__}: {error}"
+        ) from error
+
+
+def _annotation_marker(annotation: object) -> tuple[object, object | None]:
+    if get_origin(annotation) is Annotated:
+        base_type, *metadata = get_args(annotation)
+        for marker in metadata:
+            if isinstance(marker, (Param, Query, Header, Body)):
+                return base_type, marker
+        return base_type, None
+    return annotation, None
+
+
+def _compile_path(path: str) -> tuple[re.Pattern[str], tuple[str, ...]]:
+    names: list[str] = []
+    segments = path.strip("/").split("/") if path != "/" else []
+    pattern_segments: list[str] = []
+    for segment in segments:
+        if segment.startswith("{") and segment.endswith("}"):
+            name = segment[1:-1]
+            if not name.isidentifier() or name in names:
+                raise ValueError(f"Invalid or repeated path parameter {name!r}")
+            names.append(name)
+            pattern_segments.append(f"(?P<{name}>[^/]+)")
+        elif "{" in segment or "}" in segment:
+            raise ValueError(f"Path parameters must occupy a complete segment: {segment}")
+        else:
+            pattern_segments.append(re.escape(segment))
+    pattern_path = "/" + "/".join(pattern_segments) if pattern_segments else "/"
+    return re.compile(f"{pattern_path}/?"), tuple(names)
+
+
+def _join_path(prefix: str, path: str) -> str:
+    combined = "/".join(part.strip("/") for part in (prefix, path) if part.strip("/"))
+    return f"/{combined}" if combined else "/"
+
+
+def _static_segment_count(path: str) -> int:
+    return sum("{" not in segment for segment in path.split("/") if segment)
+
+
+__all__ = ["ParameterPlan", "ParameterSource", "Route", "Router"]

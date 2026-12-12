@@ -1,0 +1,504 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import inspect
+import logging
+import types
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import asdict, is_dataclass
+from enum import Enum
+from typing import Protocol, TypeAlias, Union, get_args, get_origin, get_type_hints
+
+from aether_core import Application, ApplicationState
+from aether_http.controllers import ResponseMetadata
+from aether_http.exceptions import HTTPException, RequestValidationError
+from aether_http.openapi import (
+    OpenAPIConfig,
+    OpenAPIGenerator,
+    redoc_html,
+    swagger_ui_html,
+)
+from aether_http.requests import Request
+from aether_http.responses import JSONResponse, Response, TextResponse
+from aether_http.routing import ParameterPlan, ParameterSource, Route, Router
+
+logger = logging.getLogger("aether.http")
+
+ASGIScope: TypeAlias = dict[str, object]
+ASGIMessage: TypeAlias = dict[str, object]
+ASGIReceive: TypeAlias = Callable[[], Awaitable[ASGIMessage]]
+ASGISend: TypeAlias = Callable[[ASGIMessage], Awaitable[None]]
+NextHandler: TypeAlias = Callable[[], Awaitable[object]]
+
+
+class ASGIApplication(Protocol):
+    """Structural type for an ASGI 3.0 application callable."""
+
+    async def __call__(
+        self,
+        scope: ASGIScope,
+        receive: ASGIReceive,
+        send: ASGISend,
+    ) -> None:
+        """Accept one ASGI connection scope and process its messages."""
+        ...
+
+
+class ASGIAdapter:
+    """Serve Aether controllers and OpenAPI documentation as an ASGI app."""
+
+    def __init__(
+        self,
+        application: Application,
+        *,
+        title: str | None = None,
+        version: str | None = None,
+        description: str = "",
+        docs_url: str | None = "/docs",
+        redoc_url: str | None = "/redoc",
+        openapi_url: str | None = "/openapi.json",
+    ) -> None:
+        """Wrap an application and configure API and interactive docs URLs."""
+        if (docs_url or redoc_url) and not openapi_url:
+            raise ValueError("Swagger/ReDoc pages require an OpenAPI JSON URL")
+        self.application = application
+        self.title = title or application.title or "Aether API"
+        self.version = version or application.version or "0.1.0"
+        self.description = description
+        self.docs_url = _normalize_docs_path(docs_url)
+        self.redoc_url = _normalize_docs_path(redoc_url)
+        self.openapi_url = _normalize_docs_path(openapi_url)
+        self._openapi_config = OpenAPIConfig(
+            title=self.title,
+            version=self.version,
+            description=description,
+        )
+        self._router: Router | None = None
+        self._openapi_document: dict[str, object] | None = None
+        self._middlewares: list[type | object] = []
+        self._startup_lock = asyncio.Lock()
+
+    def use(self, middleware: type | object) -> ASGIAdapter:
+        """Register HTTP middleware in request order and return this adapter."""
+        self._middlewares.append(middleware)
+        return self
+
+    async def __call__(
+        self,
+        scope: ASGIScope,
+        receive: ASGIReceive,
+        send: ASGISend,
+    ) -> None:
+        """Dispatch an ASGI lifespan or HTTP scope."""
+        scope_type = scope.get("type")
+        if scope_type == "lifespan":
+            await self._handle_lifespan(receive, send)
+            return
+        if scope_type == "http":
+            await self._handle_http(scope, receive, send)
+            return
+        raise ValueError(f"Unsupported ASGI scope type: {scope_type!r}")
+
+    async def _handle_lifespan(
+        self,
+        receive: ASGIReceive,
+        send: ASGISend,
+    ) -> None:
+        while True:
+            message = await receive()
+            message_type = message.get("type")
+            if message_type == "lifespan.startup":
+                try:
+                    await self._ensure_started()
+                except Exception as error:
+                    await send(
+                        {
+                            "type": "lifespan.startup.failed",
+                            "message": str(error),
+                        }
+                    )
+                    return
+                await send({"type": "lifespan.startup.complete"})
+            elif message_type == "lifespan.shutdown":
+                try:
+                    await self.application.close()
+                except Exception as error:
+                    await send(
+                        {
+                            "type": "lifespan.shutdown.failed",
+                            "message": str(error),
+                        }
+                    )
+                    return
+                await send({"type": "lifespan.shutdown.complete"})
+                return
+
+    async def _handle_http(
+        self,
+        scope: ASGIScope,
+        receive: ASGIReceive,
+        send: ASGISend,
+    ) -> None:
+        try:
+            await self._ensure_started()
+            request = Request(scope=scope, body=await _read_body(receive))
+            async with self.application.container.request_context():
+                response = await self._dispatch_with_middleware(request)
+        except HTTPException as error:
+            response = JSONResponse(
+                {"detail": error.detail}, status_code=error.status_code
+            )
+        except Exception:
+            logger.exception("Unhandled exception while handling HTTP request")
+            response = JSONResponse(
+                {"detail": "Internal Server Error"}, status_code=500
+            )
+        method = str(scope.get("method", "GET")).upper()
+        await _send_response(send, response, method=method)
+
+    async def _ensure_started(self) -> None:
+        async with self._startup_lock:
+            if self._router is not None:
+                return
+            started_here = self.application.state is ApplicationState.NEW
+            if started_here:
+                await self.application.start()
+            elif self.application.state is not ApplicationState.RUNNING:
+                raise RuntimeError(
+                    "ASGI adapter requires an unstarted or running application"
+                )
+            try:
+                router = Router.from_application(self.application)
+                reserved_paths = {
+                    path
+                    for path in (self.docs_url, self.redoc_url, self.openapi_url)
+                    if path is not None
+                }
+                conflicts = sorted(
+                    route.path for route in router.routes if route.path in reserved_paths
+                )
+                if conflicts:
+                    raise ValueError(
+                        f"Controller route conflicts with documentation path: "
+                        f"{conflicts[0]}"
+                    )
+                generator = OpenAPIGenerator(router.routes, self._openapi_config)
+                self._openapi_document = generator.document()
+                self._router = router
+            except BaseException:
+                if started_here:
+                    await self.application.close()
+                raise
+
+    async def _dispatch_with_middleware(self, request: Request) -> Response:
+        async def dispatch(index: int) -> object:
+            if index == len(self._middlewares):
+                return await self._dispatch(request)
+            middleware = self._middlewares[index]
+            if isinstance(middleware, type):
+                instance = await self.application.container.resolve(middleware)
+            else:
+                instance = middleware
+            handle = getattr(instance, "handle", None)
+            if not callable(handle):
+                raise TypeError(
+                    f"Middleware {type(instance).__qualname__} needs handle(request, next)"
+                )
+            result = handle(request, lambda: dispatch(index + 1))
+            return await _maybe_await(result)
+
+        try:
+            result = await dispatch(0)
+        except Exception as error:
+            return await self._handle_exception(error, request)
+        return _to_response(result)
+
+    async def _dispatch(self, request: Request) -> object:
+        if request.path == self.openapi_url and self._openapi_document is not None:
+            return JSONResponse(self._openapi_document)
+        if request.path == self.docs_url and self.docs_url is not None:
+            page = swagger_ui_html(self.openapi_url or "/openapi.json", self.title)
+            return Response(
+                body=page,
+                headers=((b"content-type", b"text/html; charset=utf-8"),),
+            )
+        if request.path == self.redoc_url and self.redoc_url is not None:
+            page = redoc_html(self.openapi_url or "/openapi.json", self.title)
+            return Response(
+                body=page,
+                headers=((b"content-type", b"text/html; charset=utf-8"),),
+            )
+        if self._router is None:
+            raise RuntimeError("HTTP router was not initialized")
+        route, path_params = self._router.match(request.method, request.path)
+        return await self._execute_route(route, path_params, request)
+
+    async def _execute_route(
+        self,
+        route: Route,
+        path_params: dict[str, str],
+        request: Request,
+    ) -> Response:
+        try:
+            for guard_type in route.guards:
+                guard = await self.application.container.resolve_in_module(
+                    guard_type, route.module
+                )
+                can_activate = getattr(guard, "can_activate", None)
+                if not callable(can_activate):
+                    raise TypeError(
+                        f"Guard {guard_type.__qualname__} needs can_activate(request)"
+                    )
+                allowed = await _maybe_await(can_activate(request))
+                if not allowed:
+                    raise HTTPException(403, "Forbidden")
+
+            controller = await self.application.container.resolve_in_module(
+                route.controller, route.module
+            )
+            handler = getattr(controller, route.handler_name)
+
+            async def invoke_handler() -> object:
+                arguments = await _bind_parameters(route.parameters, path_params, request)
+                result = handler(**arguments)
+                return await _maybe_await(result)
+
+            next_handler: NextHandler = invoke_handler
+            for interceptor_type in reversed(route.interceptors):
+                interceptor = await self.application.container.resolve_in_module(
+                    interceptor_type, route.module
+                )
+                intercept = getattr(interceptor, "intercept", None)
+                if not callable(intercept):
+                    raise TypeError(
+                        f"Interceptor {interceptor_type.__qualname__} needs "
+                        "intercept(request, next_handler)"
+                    )
+                previous_handler = next_handler
+
+                async def intercepted(
+                    intercept_method: Callable[..., object] = intercept,
+                    next_method: NextHandler = previous_handler,
+                ) -> object:
+                    return await _maybe_await(intercept_method(request, next_method))
+
+                next_handler = intercepted
+
+            result = await next_handler()
+            return _to_response(result, route.metadata.status_code)
+        except Exception as error:
+            return await self._handle_exception(error, request, route)
+
+    async def _handle_exception(
+        self,
+        error: Exception,
+        request: Request,
+        route: Route | None = None,
+    ) -> Response:
+        if route is not None:
+            for filter_type in route.filters:
+                caught = tuple(getattr(filter_type, "__aether_catches__", ()))
+                if caught and not isinstance(error, caught):
+                    continue
+                exception_filter = await self.application.container.resolve_in_module(
+                    filter_type, route.module
+                )
+                catch = getattr(exception_filter, "catch", None)
+                if not callable(catch):
+                    raise TypeError(
+                        f"Filter {filter_type.__qualname__} needs catch(error, request)"
+                    )
+                result = await _maybe_await(catch(error, request))
+                return _to_response(result)
+        if isinstance(error, HTTPException):
+            return JSONResponse({"detail": error.detail}, status_code=error.status_code)
+        logger.error(
+            "Unhandled exception in route",
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
+
+
+async def _bind_parameters(
+    plans: tuple[ParameterPlan, ...],
+    path_params: dict[str, str],
+    request: Request,
+) -> dict[str, object]:
+    arguments: dict[str, object] = {}
+    for plan in plans:
+        if plan.source is ParameterSource.REQUEST:
+            arguments[plan.name] = request
+            continue
+        if plan.source is ParameterSource.PATH:
+            value: object = path_params.get(plan.source_name)
+        elif plan.source is ParameterSource.QUERY:
+            value = request.query_params.get(plan.source_name)
+        elif plan.source is ParameterSource.HEADER:
+            value = request.headers.get(plan.source_name)
+        elif plan.source is ParameterSource.BODY:
+            value = await request.json()
+        else:
+            raise RuntimeError(f"Unsupported parameter source {plan.source!r}")
+
+        if value is None:
+            if plan.required:
+                raise RequestValidationError(
+                    f"Missing required {plan.source.value} value "
+                    f"{plan.source_name!r}"
+                )
+            arguments[plan.name] = plan.default
+            continue
+        arguments[plan.name] = _convert_value(value, plan.annotation, plan.source_name)
+    return arguments
+
+
+def _convert_value(value: object, annotation: object, name: str) -> object:
+    origin = get_origin(annotation)
+    arguments = get_args(annotation)
+    if origin in (types.UnionType, Union):
+        choices = [item for item in arguments if item is not type(None)]
+        if value is None:
+            if len(choices) < len(arguments):
+                return None
+            raise RequestValidationError(f"Value for {name!r} cannot be null")
+        if len(choices) == 1:
+            annotation = choices[0]
+            origin = get_origin(annotation)
+    elif value is None:
+        raise RequestValidationError(f"Value for {name!r} cannot be null")
+
+    try:
+        if annotation is object:
+            return value
+        if annotation is bool:
+            lowered = str(value).lower()
+            if lowered in {"true", "1", "yes", "on"}:
+                return True
+            if lowered in {"false", "0", "no", "off"}:
+                return False
+            raise ValueError("expected true or false")
+        if isinstance(annotation, type) and issubclass(annotation, Enum):
+            return annotation(value)
+        if isinstance(annotation, type) and is_dataclass(annotation):
+            if not isinstance(value, Mapping):
+                raise ValueError("expected a JSON object")
+            hints = get_type_hints(annotation, include_extras=True)
+            field_names = {item.name for item in dataclasses.fields(annotation)}
+            unknown_fields = set(value) - field_names
+            if unknown_fields:
+                raise ValueError(
+                    f"unexpected field(s): {', '.join(sorted(unknown_fields))}"
+                )
+            converted = {
+                field_name: _convert_value(
+                    field_value,
+                    hints.get(field_name, object),
+                    f"{name}.{field_name}",
+                )
+                for field_name, field_value in value.items()
+            }
+            return annotation(**converted)
+        if annotation in (str, int, float):
+            return annotation(value)
+        if origin is list and isinstance(value, list):
+            item_type: object = arguments[0] if arguments else object
+            return [_convert_value(item, item_type, name) for item in value]
+        if origin is dict and isinstance(value, Mapping):
+            return dict(value)
+        return value
+    except (NameError, TypeError, ValueError) as error:
+        raise RequestValidationError(
+            f"Invalid value for {name!r}: {error}"
+        ) from error
+
+
+def _to_response(value: object, default_status: int = 200) -> Response:
+    if isinstance(value, Response):
+        return value
+    if value is None:
+        return Response(status_code=default_status)
+    if isinstance(value, str):
+        return TextResponse(value, status_code=default_status)
+    if isinstance(value, bytes):
+        return Response(
+            body=value,
+            status_code=default_status,
+            headers=((b"content-type", b"application/octet-stream"),),
+        )
+    if is_dataclass(value) and not isinstance(value, type):
+        value = asdict(value)
+    if isinstance(value, Enum):
+        value = value.value
+    return JSONResponse(value, status_code=default_status)
+
+
+async def _read_body(receive: ASGIReceive) -> bytes:
+    chunks = bytearray()
+    while True:
+        message = await receive()
+        if message.get("type") == "http.disconnect":
+            break
+        if message.get("type") != "http.request":
+            continue
+        body = message.get("body", b"")
+        if isinstance(body, bytes):
+            chunks.extend(body)
+        if not message.get("more_body", False):
+            break
+    return bytes(chunks)
+
+
+async def _send_response(
+    send: ASGISend,
+    response: Response,
+    *,
+    method: str,
+) -> None:
+    headers = list(response.headers)
+    no_content = response.status_code in {204, 304}
+    if no_content:
+        headers = [
+            (name, value)
+            for name, value in headers
+            if name.lower() != b"content-length"
+        ]
+        body = b""
+    else:
+        body = response.body
+    if not no_content and not any(
+        name.lower() == b"content-length" for name, _ in headers
+    ):
+        headers.append((b"content-length", str(len(response.body)).encode("ascii")))
+    await send(
+        {
+            "type": "http.response.start",
+            "status": response.status_code,
+            "headers": headers,
+        }
+    )
+    await send(
+        {
+            "type": "http.response.body",
+            "body": b"" if method == "HEAD" else body,
+        }
+    )
+
+
+async def _maybe_await(value: object) -> object:
+    if inspect.isawaitable(value):
+        return await value
+    return value
+
+
+def _normalize_docs_path(path: str | None) -> str | None:
+    if path is None:
+        return None
+    if not path.startswith("/"):
+        raise ValueError("Documentation URLs must start with '/'")
+    return path.rstrip("/") or "/"
+
+
+__all__ = ["ASGIAdapter", "ASGIApplication"]

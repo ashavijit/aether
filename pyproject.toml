@@ -1,0 +1,71 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+[tool.uv.workspace]
+members = [
+    "packages/aether",
+    "packages/core",
+    "packages/di",
+    "packages/http",
+    "packages/config",
+    "packages/cli",
+    "packages/testing",
+]
+
+[tool.uv.sources]
+aether-core = { workspace = true }
+aether-di = { workspace = true }
+aether-http = { workspace = true }
+aether-config = { workspace = true }
+aether-cli = { workspace = true }
+aether-testing = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "mypy>=1.10",
+    "ruff>=0.5",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = [
+    "aether",
+    "aether_core",
+    "aether_di",
+    "aether_http",
+    "aether_config",
+    "aether_cli",
+    "aether_testing",
+]
+mypy_path = [
+    "packages/aether/src",
+    "packages/core/src",
+    "packages/di/src",
+    "packages/http/src",
+    "packages/config/src",
+    "packages/cli/src",
+    "packages/testing/src",
+]
+explicit_package_bases = true
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "basic"
+extraPaths = [
+    "packages/aether/src",
+    "packages/core/src",
+    "packages/di/src",
+    "packages/http/src",
+    "packages/config/src",
+    "packages/cli/src",
+    "packages/testing/src",
+]
+include = ["packages", "tests", "examples"]
+

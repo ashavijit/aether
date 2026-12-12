@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether-core"
+dynamic = ["version"]
+description = "Core application and module runtime for Aether"
+requires-python = ">=3.12"
+dependencies = ["aether-di>=0.1.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "aether_core.__version__" }
+
+[tool.setuptools.package-data]
+aether_core = ["py.typed"]

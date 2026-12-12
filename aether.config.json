@@ -1,0 +1,11 @@
+{
+  "_copyright": "Copyright (c) 2026 Aether contributors.",
+  "_version": "0.1.0",
+  "application": "examples.modular_api.main:app",
+  "environment": "development",
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8000,
+    "workers": 1
+  }
+}

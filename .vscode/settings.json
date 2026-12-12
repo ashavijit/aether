@@ -1,0 +1,16 @@
+// Copyright (c) 2026 Aether contributors.
+// Version: 0.1.0
+{
+  "python.analysis.autoSearchPaths": true,
+  "python.analysis.indexing": true,
+  "python.analysis.diagnosticMode": "workspace",
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}/packages/aether/src",
+    "${workspaceFolder}/packages/core/src",
+    "${workspaceFolder}/packages/di/src",
+    "${workspaceFolder}/packages/http/src",
+    "${workspaceFolder}/packages/config/src",
+    "${workspaceFolder}/packages/cli/src",
+    "${workspaceFolder}/packages/testing/src"
+  ]
+}
