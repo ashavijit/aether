@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -118,6 +118,30 @@ class DatabaseModule:
             module=cls,
             providers=(
                 Provider(provide=DatabaseConfig, use_value=config),
+                SqliteDatabase,
+                Provider(provide=DatabaseAdapter, use_existing=SqliteDatabase),
+            ),
+            exports=(DatabaseConfig, SqliteDatabase, DatabaseAdapter),
+            global_module=global_module,
+        )
+
+    @classmethod
+    def for_root_async(
+        cls,
+        *,
+        use_factory: Callable[..., object],
+        inject: Sequence[object] = (),
+        global_module: bool = False,
+    ) -> DynamicModule:
+        """Configure ``DatabaseModule`` asynchronously via a DI factory."""
+        return DynamicModule(
+            module=cls,
+            providers=(
+                Provider(
+                    provide=DatabaseConfig,
+                    use_factory=use_factory,
+                    inject=tuple(inject),
+                ),
                 SqliteDatabase,
                 Provider(provide=DatabaseAdapter, use_existing=SqliteDatabase),
             ),

@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
 from aether_core import DynamicModule, Module
+from aether_di import Provider
 
 HandlerT = TypeVar("HandlerT", bound=Callable[..., object])
 
@@ -121,9 +122,37 @@ class ScheduleModule:
     """Provide ``SchedulerService`` globally or via ``for_root``."""
 
     @classmethod
-    def for_root(cls, *, global_module: bool = True) -> DynamicModule:
-        """Configure ``ScheduleModule`` dynamically."""
-        return DynamicModule(module=cls, global_module=global_module)
+    def for_root(
+        cls,
+        *,
+        jobs: Sequence[type] = (),
+        global_module: bool = True,
+    ) -> DynamicModule:
+        """Configure ``ScheduleModule`` dynamically with auto-registered jobs."""
+        providers: list[object] = list(jobs)
+        if jobs:
+
+            def _make_registrar(
+                scheduler: SchedulerService,
+                *instances: object,
+            ) -> object:
+                for instance in instances:
+                    scheduler.register_handlers(instance)
+                return object()
+
+            providers.append(
+                Provider(
+                    provide=object(),
+                    use_factory=_make_registrar,
+                    inject=(SchedulerService, *jobs),
+                )
+            )
+        return DynamicModule(
+            module=cls,
+            providers=tuple(providers),
+            exports=tuple(jobs),
+            global_module=global_module,
+        )
 
 
 __all__ = ["Interval", "ScheduleModule", "ScheduledJob", "SchedulerService"]

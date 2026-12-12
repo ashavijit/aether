@@ -142,10 +142,18 @@ async with TestApplication(AppModule, title="Test API") as test_app:
 Entry points: `aether ...` or `python -m aether_cli ...`.
 
 - `aether new <name>` — scaffolds a modular application with `app_module.py`, `app_controller.py`, `app_service.py`, `main.py`, `tests/test_app_e2e.py`, `aether.config.json`, `pyproject.toml`.
-- `aether generate|g <module|controller|service|middleware|guard|interceptor|filter|resource> <name>` — generates components or a full Nest-style feature package (`resource`).
+- `aether generate|g <module|controller|service|middleware|guard|interceptor|filter|pipe|gateway|resource> <name>` — generates components or a full Nest-style feature package (`resource`).
 - `aether inspect <modules|providers|routes>` — inspects compiled metadata without starting providers.
 - `aether config-check` — validates `aether.config.json`.
 - `aether prod [--app TARGET] [--host HOST] [--port PORT] [--workers N]` — writes production `aether.config.json` and generates `aether.lock`.
 - `aether lock` — generates `aether.lock` from `aether.config.json` and `uv.lock`.
 - `aether install [--from-lock]` — installs locked dependencies (`uv sync --locked` or exact `name==version` pins from `aether.lock`).
 - `aether dev` / `aether start` — runs Uvicorn (with `aether start` enforcing `environment="production"` and `aether.lock` verification).
+
+## Additional Ecosystem Packages
+
+- `aether_events`: `EventBus`, `@OnEvent`, `MessageBus`, `@MessagePattern`, `EventsModule.for_root(listeners=[...])`.
+- `aether_jobs`: `SchedulerService`, `@Interval`, `ScheduleModule.for_root(jobs=[...])`.
+- `aether_database`: `DatabaseAdapter`, `SqliteDatabase`, `DatabaseModule.for_root()` / `for_root_async()`.
+- `aether_redis`: `CacheStore`, `InMemoryCacheStore`, `RedisModule.for_root()` / `for_root_async()`.
+- `aether_http` extras: `DynamicModule`, `@SetMetadata`, `Reflector`, `ExecutionContext`, `ValidationPipe` (supporting Pydantic `model_validate`), `ParseIntPipe`, `ParseBoolPipe`, `DefaultValuePipe`, `@UsePipes`, `CORSMiddleware`, `RedirectResponse`, `@WebSocketGateway`, `@SubscribeMessage`, `WebSocketSession`.

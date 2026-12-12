@@ -41,6 +41,14 @@ class CLIE2ETests(unittest.IsolatedAsyncioTestCase):
                         main(["--config", str(config_path), "g", "guard", "auth"]),
                         0,
                     )
+                    self.assertEqual(
+                        main(["--config", str(config_path), "g", "pipe", "trim"]),
+                        0,
+                    )
+                    self.assertEqual(
+                        main(["--config", str(config_path), "g", "gateway", "chat"]),
+                        0,
+                    )
             finally:
                 os.chdir(previous_cwd)
 

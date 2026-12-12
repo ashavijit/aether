@@ -205,6 +205,12 @@ class OpenAPIGenerator:
             }
         if isinstance(annotation, type) and dataclasses.is_dataclass(annotation):
             return self._dataclass_schema(annotation)
+        if isinstance(annotation, type):
+            json_schema = getattr(annotation, "model_json_schema", None)
+            if callable(json_schema):
+                generated = json_schema()
+                if isinstance(generated, dict):
+                    return dict(generated)
         return {}
 
     def _dataclass_schema(self, model: type[object]) -> dict[str, object]:

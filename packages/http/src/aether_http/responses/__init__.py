@@ -49,6 +49,17 @@ def TextResponse(
     )
 
 
+def RedirectResponse(
+    url: str,
+    *,
+    status_code: int = 302,
+    headers: tuple[tuple[bytes, bytes], ...] = (),
+) -> Response:
+    """Return an HTTP redirect response pointing to ``url``."""
+    response_headers = ((b"location", url.encode("latin-1")), *headers)
+    return Response(body=b"", status_code=status_code, headers=response_headers)
+
+
 def _json_default(value: object) -> object:
     if is_dataclass(value) and not isinstance(value, type):
         return asdict(value)
@@ -59,4 +70,4 @@ def _json_default(value: object) -> object:
     raise TypeError(f"Value of type {type(value).__name__} is not JSON serializable")
 
 
-__all__ = ["JSONResponse", "Response", "TextResponse"]
+__all__ = ["JSONResponse", "RedirectResponse", "Response", "TextResponse"]

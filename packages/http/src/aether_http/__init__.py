@@ -29,7 +29,7 @@ from aether_http.exceptions import HTTPException, RequestValidationError
 from aether_http.filters import ExceptionFilter
 from aether_http.guards import Guard
 from aether_http.interceptors import Interceptor
-from aether_http.middleware import HTTPMiddleware
+from aether_http.middleware import CORSMiddleware, HTTPMiddleware
 from aether_http.openapi import OpenAPIConfig
 from aether_http.pipes import (
     ArgumentMetadata,
@@ -40,7 +40,12 @@ from aether_http.pipes import (
     ValidationPipe,
 )
 from aether_http.requests import Body, Header, Param, Query, Request
-from aether_http.responses import JSONResponse, Response, TextResponse
+from aether_http.responses import (
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    TextResponse,
+)
 from aether_http.websockets import (
     SubscribeMessage,
     WebSocketGateway,
@@ -55,6 +60,7 @@ __all__ = [
     "ApiResponse",
     "ArgumentMetadata",
     "Body",
+    "CORSMiddleware",
     "Catch",
     "Controller",
     "DefaultValuePipe",
@@ -80,6 +86,7 @@ __all__ = [
     "Post",
     "Put",
     "Query",
+    "RedirectResponse",
     "Request",
     "RequestValidationError",
     "Response",

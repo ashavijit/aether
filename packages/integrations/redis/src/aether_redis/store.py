@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -96,6 +97,30 @@ class RedisModule:
             module=cls,
             providers=(
                 Provider(provide=RedisConfig, use_value=config),
+                InMemoryCacheStore,
+                Provider(provide=CacheStore, use_existing=InMemoryCacheStore),
+            ),
+            exports=(RedisConfig, InMemoryCacheStore, CacheStore),
+            global_module=global_module,
+        )
+
+    @classmethod
+    def for_root_async(
+        cls,
+        *,
+        use_factory: Callable[..., object],
+        inject: Sequence[object] = (),
+        global_module: bool = False,
+    ) -> DynamicModule:
+        """Configure ``RedisModule`` asynchronously via a DI factory."""
+        return DynamicModule(
+            module=cls,
+            providers=(
+                Provider(
+                    provide=RedisConfig,
+                    use_factory=use_factory,
+                    inject=tuple(inject),
+                ),
                 InMemoryCacheStore,
                 Provider(provide=CacheStore, use_existing=InMemoryCacheStore),
             ),

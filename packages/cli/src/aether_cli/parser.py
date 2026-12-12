@@ -32,6 +32,8 @@ _GENERATE_KINDS = (
     "guard",
     "interceptor",
     "filter",
+    "pipe",
+    "gateway",
     "resource",
 )
 
