@@ -69,7 +69,7 @@ class CLIE2ETests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("GET     /", routes_out.getvalue())
 
                 module = importlib.import_module("demo_api.main")
-                asgi_app: ASGIApp = getattr(module, "app")
+                asgi_app: ASGIApp = module.app
                 async with TestHttpClient(asgi_app) as client:
                     response = await client.get("/")
                     self.assertEqual(response.status_code, 200)

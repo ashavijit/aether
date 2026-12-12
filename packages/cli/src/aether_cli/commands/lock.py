@@ -11,6 +11,7 @@ import tomllib
 from pathlib import Path
 
 from aether_config import ProjectConfig
+
 from aether_cli.commands.config_check import CLI_VERSION, validate_config
 
 _LOCK_FILE = "aether.lock"

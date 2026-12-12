@@ -11,8 +11,8 @@ from aether_http import (
     Catch,
     Controller,
     Get,
-    HTTPException,
     HttpCode,
+    HTTPException,
     JSONResponse,
     Middleware,
     Request,
@@ -22,6 +22,7 @@ from aether_http import (
     UseInterceptors,
 )
 from aether_testing import TestApplication
+
 from examples.modular_api.app_module import AppModule
 from examples.modular_api.persistence.repositories.user_repository import UserRepository
 from examples.modular_api.users.entities.user import User
@@ -230,7 +231,7 @@ class HttpE2ETests(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_nest_pipeline_and_lifecycle_e2e(self) -> None:
-        """Exercise middleware, guards, interceptors, filters, request scope, and lifecycle."""
+        """Exercise guards, interceptors, filters, request scope, and lifecycle."""
         _PIPELINE_EVENTS.clear()
         _RequestTrace.counter = 0
 

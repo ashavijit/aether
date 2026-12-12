@@ -19,12 +19,20 @@ SOURCE_ROOTS = [ROOT / "packages", ROOT / "examples"]
 class PublicMetadataTests(unittest.TestCase):
     def test_repository_files_have_copyright_and_version_headers(self) -> None:
         extensions = {".py", ".toml", ".md", ".typed", ".json", ".lock"}
+        ignored_dirs = {
+            ".git",
+            ".venv",
+            ".uv",
+            ".mypy_cache",
+            ".ruff_cache",
+            ".pytest_cache",
+            "__pycache__",
+        }
         files = [
             path
             for path in ROOT.rglob("*")
             if path.is_file()
-            and ".git" not in path.parts
-            and "__pycache__" not in path.parts
+            and not any(part in ignored_dirs for part in path.parts)
             and path.suffix in extensions
         ]
         self.assertTrue(files)
@@ -59,13 +67,17 @@ class PublicMetadataTests(unittest.TestCase):
             for node in module.body:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     if not node.name.startswith("_"):
-                        self.assertIsNotNone(ast.get_docstring(node), f"{path}:{node.name}")
+                        self.assertIsNotNone(
+                            ast.get_docstring(node), f"{path}:{node.name}"
+                        )
                 elif isinstance(node, ast.ClassDef):
                     if node.name.startswith("_"):
                         continue
                     self.assertIsNotNone(ast.get_docstring(node), f"{path}:{node.name}")
                     for member in node.body:
-                        if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        if not isinstance(
+                            member, (ast.FunctionDef, ast.AsyncFunctionDef)
+                        ):
                             continue
                         public = not member.name.startswith("_") or member.name in {
                             "__init__",
@@ -132,18 +144,12 @@ class PublicMetadataTests(unittest.TestCase):
         self.assertEqual(mypy_paths, source_paths)
 
         pyright_config = json.loads(
-            "\n".join(
-                (ROOT / "pyrightconfig.json").read_text().splitlines()[2:]
-            )
+            "\n".join((ROOT / "pyrightconfig.json").read_text().splitlines()[2:])
         )
         self.assertEqual(set(pyright_config["extraPaths"]), source_paths)
 
         vscode_settings = json.loads(
-            "\n".join(
-                (ROOT / ".vscode" / "settings.json")
-                .read_text()
-                .splitlines()[2:]
-            )
+            "\n".join((ROOT / ".vscode" / "settings.json").read_text().splitlines()[2:])
         )
         self.assertEqual(
             set(vscode_settings["python.analysis.extraPaths"]),

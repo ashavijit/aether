@@ -10,10 +10,10 @@ import types
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, is_dataclass
 from enum import Enum
-from typing import Protocol, TypeAlias, Union, get_args, get_origin, get_type_hints
+from typing import Protocol, Union, get_args, get_origin, get_type_hints
 
 from aether_core import Application, ApplicationState
-from aether_http.controllers import ResponseMetadata
+
 from aether_http.exceptions import HTTPException, RequestValidationError
 from aether_http.openapi import (
     OpenAPIConfig,
@@ -27,11 +27,11 @@ from aether_http.routing import ParameterPlan, ParameterSource, Route, Router
 
 logger = logging.getLogger("aether.http")
 
-ASGIScope: TypeAlias = dict[str, object]
-ASGIMessage: TypeAlias = dict[str, object]
-ASGIReceive: TypeAlias = Callable[[], Awaitable[ASGIMessage]]
-ASGISend: TypeAlias = Callable[[ASGIMessage], Awaitable[None]]
-NextHandler: TypeAlias = Callable[[], Awaitable[object]]
+type ASGIScope = dict[str, object]
+type ASGIMessage = dict[str, object]
+type ASGIReceive = Callable[[], Awaitable[ASGIMessage]]
+type ASGISend = Callable[[ASGIMessage], Awaitable[None]]
+type NextHandler = Callable[[], Awaitable[object]]
 
 
 class ASGIApplication(Protocol):
@@ -178,7 +178,9 @@ class ASGIAdapter:
                     if path is not None
                 }
                 conflicts = sorted(
-                    route.path for route in router.routes if route.path in reserved_paths
+                    route.path
+                    for route in router.routes
+                    if route.path in reserved_paths
                 )
                 if conflicts:
                     raise ValueError(
@@ -198,6 +200,7 @@ class ASGIAdapter:
             if index == len(self._middlewares):
                 return await self._dispatch(request)
             middleware = self._middlewares[index]
+            instance: object
             if isinstance(middleware, type):
                 instance = await self.application.container.resolve(middleware)
             else:
@@ -205,7 +208,8 @@ class ASGIAdapter:
             handle = getattr(instance, "handle", None)
             if not callable(handle):
                 raise TypeError(
-                    f"Middleware {type(instance).__qualname__} needs handle(request, next)"
+                    f"Middleware {type(instance).__qualname__} needs "
+                    "handle(request, next)"
                 )
             result = handle(request, lambda: dispatch(index + 1))
             return await _maybe_await(result)
@@ -244,7 +248,7 @@ class ASGIAdapter:
     ) -> Response:
         try:
             for guard_type in route.guards:
-                guard = await self.application.container.resolve_in_module(
+                guard: object = await self.application.container.resolve_in_module(
                     guard_type, route.module
                 )
                 can_activate = getattr(guard, "can_activate", None)
@@ -256,20 +260,24 @@ class ASGIAdapter:
                 if not allowed:
                     raise HTTPException(403, "Forbidden")
 
-            controller = await self.application.container.resolve_in_module(
+            controller: object = await self.application.container.resolve_in_module(
                 route.controller, route.module
             )
             handler = getattr(controller, route.handler_name)
 
             async def invoke_handler() -> object:
-                arguments = await _bind_parameters(route.parameters, path_params, request)
+                arguments = await _bind_parameters(
+                    route.parameters, path_params, request
+                )
                 result = handler(**arguments)
                 return await _maybe_await(result)
 
             next_handler: NextHandler = invoke_handler
             for interceptor_type in reversed(route.interceptors):
-                interceptor = await self.application.container.resolve_in_module(
-                    interceptor_type, route.module
+                interceptor: object = (
+                    await self.application.container.resolve_in_module(
+                        interceptor_type, route.module
+                    )
                 )
                 intercept = getattr(interceptor, "intercept", None)
                 if not callable(intercept):
@@ -303,8 +311,10 @@ class ASGIAdapter:
                 caught = tuple(getattr(filter_type, "__aether_catches__", ()))
                 if caught and not isinstance(error, caught):
                     continue
-                exception_filter = await self.application.container.resolve_in_module(
-                    filter_type, route.module
+                exception_filter: object = (
+                    await self.application.container.resolve_in_module(
+                        filter_type, route.module
+                    )
                 )
                 catch = getattr(exception_filter, "catch", None)
                 if not callable(catch):
@@ -346,8 +356,7 @@ async def _bind_parameters(
         if value is None:
             if plan.required:
                 raise RequestValidationError(
-                    f"Missing required {plan.source.value} value "
-                    f"{plan.source_name!r}"
+                    f"Missing required {plan.source.value} value {plan.source_name!r}"
                 )
             arguments[plan.name] = plan.default
             continue
@@ -401,8 +410,20 @@ def _convert_value(value: object, annotation: object, name: str) -> object:
                 for field_name, field_value in value.items()
             }
             return annotation(**converted)
-        if annotation in (str, int, float):
-            return annotation(value)
+        if annotation is str:
+            return str(value)
+        if annotation is int:
+            if isinstance(value, bool):
+                raise ValueError("expected int, got bool")
+            if isinstance(value, int):
+                return value
+            return int(str(value))
+        if annotation is float:
+            if isinstance(value, bool):
+                raise ValueError("expected float, got bool")
+            if isinstance(value, (int, float)):
+                return float(value)
+            return float(str(value))
         if origin is list and isinstance(value, list):
             item_type: object = arguments[0] if arguments else object
             return [_convert_value(item, item_type, name) for item in value]
@@ -410,9 +431,7 @@ def _convert_value(value: object, annotation: object, name: str) -> object:
             return dict(value)
         return value
     except (NameError, TypeError, ValueError) as error:
-        raise RequestValidationError(
-            f"Invalid value for {name!r}: {error}"
-        ) from error
+        raise RequestValidationError(f"Invalid value for {name!r}: {error}") from error
 
 
 def _to_response(value: object, default_status: int = 200) -> Response:

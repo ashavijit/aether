@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from aether_config import ProjectConfig
+
 from aether_cli.commands.config_check import validate_config
 
 

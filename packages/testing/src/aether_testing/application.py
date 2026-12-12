@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from aether_core import Application
 from aether_di import Provider
+
 from aether_testing.http import TestHttpClient
 
 
@@ -42,7 +43,20 @@ class TestApplication:
         *,
         module: type | None = None,
     ) -> TestApplication:
-        """Replace a provider before entry; specify module for repeated tokens."""
+        """Replace a provider before entry; specify module for repeated tokens.
+
+        Args:
+            token: Provider token to override.
+            provider: Replacement ``Provider`` whose ``provide`` matches ``token``.
+            module: Optional owning module when ``token`` appears in multiple modules.
+
+        Returns:
+            This ``TestApplication`` instance for fluent chaining.
+
+        Raises:
+            RuntimeError: If called after entering the async context.
+            ValueError: If ``provider.provide`` does not match ``token``.
+        """
         if self._application is not None:
             raise RuntimeError("Provider overrides must be set before entering")
         if provider.provide != token:
@@ -101,7 +115,19 @@ class TestApplication:
         docs_url: str | None = "/docs",
         redoc_url: str | None = "/redoc",
     ) -> TestHttpClient:
-        """Build an in-process ``TestHttpClient`` bound to this running app."""
+        """Build an in-process ``TestHttpClient`` bound to this running app.
+
+        Args:
+            openapi_url: OpenAPI JSON endpoint path, or ``None`` to disable.
+            docs_url: Swagger UI endpoint path, or ``None`` to disable.
+            redoc_url: ReDoc endpoint path, or ``None`` to disable.
+
+        Returns:
+            A ``TestHttpClient`` ready to dispatch ASGI HTTP requests.
+
+        Raises:
+            RuntimeError: If ``aether-http`` is not installed.
+        """
         try:
             from aether_http import ASGIAdapter
         except ImportError as error:

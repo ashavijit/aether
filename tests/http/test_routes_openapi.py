@@ -9,8 +9,8 @@ from typing import Annotated
 
 from aether import Application, Injectable, Module
 from aether_http import (
-    ASGIAdapter,
     ApiBearerAuth,
+    ASGIAdapter,
     Body,
     Catch,
     Controller,
@@ -78,7 +78,7 @@ class AllowGuard:
 
     async def can_activate(self, request: object) -> bool:
         """Check the test API key header."""
-        return getattr(request, "headers").get("x-api-key") == "secret"
+        return request.headers.get("x-api-key") == "secret"
 
 
 class WrappingInterceptor:

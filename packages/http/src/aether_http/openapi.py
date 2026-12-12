@@ -13,8 +13,8 @@ from dataclasses import MISSING, dataclass
 from typing import Union, get_args, get_origin, get_type_hints
 
 from aether_http.controllers import ResponseMetadata
-from aether_http.routing import ParameterPlan, ParameterSource, Route
 from aether_http.responses import Response
+from aether_http.routing import ParameterPlan, ParameterSource, Route
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,9 +60,7 @@ class OpenAPIGenerator:
         if self._schemas:
             components["schemas"] = self._schemas
         security_names = {
-            security_name
-            for route in self.routes
-            for security_name in route.security
+            security_name for route in self.routes for security_name in route.security
         }
         if security_names:
             components["securitySchemes"] = {
@@ -115,9 +113,7 @@ class OpenAPIGenerator:
             operation["requestBody"] = {
                 "required": body_plan.required,
                 "content": {
-                    "application/json": {
-                        "schema": self.schema(body_plan.annotation)
-                    }
+                    "application/json": {"schema": self.schema(body_plan.annotation)}
                 },
             }
 
@@ -170,9 +166,7 @@ class OpenAPIGenerator:
         response: dict[str, object] = {"description": description}
         if no_content or model is None or model in (None, type(None), Response):
             return response
-        response["content"] = {
-            "application/json": {"schema": self.schema(model)}
-        }
+        response["content"] = {"application/json": {"schema": self.schema(model)}}
         return response
 
     def schema(self, annotation: object) -> dict[str, object]:
@@ -201,9 +195,7 @@ class OpenAPIGenerator:
         if origin in (Union, types.UnionType):
             non_null = [item for item in arguments if item is not type(None)]
             if len(non_null) == 1 and len(non_null) != len(arguments):
-                return {
-                    "anyOf": [self.schema(non_null[0]), {"type": "null"}]
-                }
+                return {"anyOf": [self.schema(non_null[0]), {"type": "null"}]}
             return {"anyOf": [self.schema(item) for item in arguments]}
 
         if isinstance(annotation, type) and issubclass(annotation, enum.Enum):

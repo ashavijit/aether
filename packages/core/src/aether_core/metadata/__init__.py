@@ -27,7 +27,19 @@ _GLOBAL_ATTRIBUTE = "__aether_global__"
 
 
 def Global() -> Callable[[T], T]:
-    """Mark a module class as globally visible without constructing providers."""
+    """Mark a module class as globally visible without constructing providers.
+
+    Returns:
+        Class decorator that attaches global visibility metadata.
+
+    Example:
+        ```python
+        @Global()
+        @Module(providers=[ClockService], exports=[ClockService])
+        class SharedModule:
+            pass
+        ```
+    """
 
     def decorate(module_class: T) -> T:
         if not isinstance(module_class, type):
@@ -59,7 +71,21 @@ def Module(
     exports: Sequence[object] = (),
     global_module: bool = False,
 ) -> Callable[[T], T]:
-    """Declare module composition metadata without constructing providers."""
+    """Declare module composition metadata without constructing providers.
+
+    Args:
+        imports: Imported module classes whose exports become visible here.
+        controllers: HTTP or transport controller classes owned by this module.
+        providers: Classes or ``Provider`` definitions owned by this module.
+        exports: Subset of providers or imported modules re-exported to callers.
+        global_module: When ``True``, exports are visible across all modules.
+
+    Returns:
+        Class decorator attaching immutable ``ModuleMetadata``.
+
+    Raises:
+        ModuleDefinitionError: If applied to a non-class object.
+    """
     metadata = ModuleMetadata(
         imports=tuple(imports),
         controllers=tuple(controllers),

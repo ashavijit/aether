@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from aether_di import ModuleSpec
+
 from aether_core.exceptions import ModuleDefinitionError
 from aether_core.metadata import module_metadata
-from aether_di import ModuleSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,7 +26,9 @@ def build_module_graph(root_module: type) -> ModuleGraph:
         ModuleDefinitionError: If a module is undeclared or imports form a cycle.
     """
     if not isinstance(root_module, type):
-        raise ModuleDefinitionError("The root module must be a class decorated with @Module")
+        raise ModuleDefinitionError(
+            "The root module must be a class decorated with @Module"
+        )
 
     ordered: list[type] = []
     visiting: list[type] = []
@@ -45,8 +48,7 @@ def build_module_graph(root_module: type) -> ModuleGraph:
         for imported_module in metadata.imports:
             if not isinstance(imported_module, type):
                 raise ModuleDefinitionError(
-                    f"{module_class.__qualname__} imports non-class "
-                    f"{imported_module!r}"
+                    f"{module_class.__qualname__} imports non-class {imported_module!r}"
                 )
             visit(imported_module)
         visiting.pop()

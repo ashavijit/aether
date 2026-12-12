@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Generic, TypeVar
-
-T = TypeVar("T")
 
 
 @dataclass(frozen=True, slots=True)
-class Token(Generic[T]):
+class Token[T]:
     """A named, hashable token for interfaces or values without a class token."""
 
     name: str

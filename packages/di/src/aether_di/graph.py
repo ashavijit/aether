@@ -2,9 +2,8 @@
 # Version: 0.1.0
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping
 from dataclasses import dataclass
-from typing import Hashable
 
 from aether_di.exceptions import (
     DuplicateProviderError,
@@ -35,7 +34,7 @@ class Binding:
     @property
     def token(self) -> Hashable:
         """Return the provider token represented by this binding."""
-        return self.provider.provide  # type: ignore[return-value]
+        return self.provider.provide
 
 
 class ProviderGraph:
@@ -121,7 +120,9 @@ class ProviderGraph:
         try:
             hash(token)
         except TypeError as error:
-            raise ProviderNotFoundError(f"Unhashable provider token {token!r}") from error
+            raise ProviderNotFoundError(
+                f"Unhashable provider token {token!r}"
+            ) from error
 
         marker = (from_module, token)
         if marker in visited:
@@ -146,25 +147,21 @@ class ProviderGraph:
 
         for global_spec in self.modules.values():
             if global_spec.global_module and token in global_spec.exports:
-                matches.append(
-                    self._lookup(token, global_spec.module, visited.copy())
-                )
+                matches.append(self._lookup(token, global_spec.module, visited.copy()))
 
         unique_matches = {id(binding): binding for binding in matches}
         if len(unique_matches) == 1:
             return next(iter(unique_matches.values()))
         if len(unique_matches) > 1:
             names = ", ".join(
-                binding.module.__qualname__
-                for binding in unique_matches.values()
+                binding.module.__qualname__ for binding in unique_matches.values()
             )
             raise ProviderNotFoundError(
                 f"Token {token!r} is exported by multiple imported modules: {names}"
             )
 
         private_match = any(
-            token in self.bindings[imported_module]
-            for imported_module in spec.imports
+            token in self.bindings[imported_module] for imported_module in spec.imports
         )
         if private_match:
             raise ModuleVisibilityError(

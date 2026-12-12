@@ -2,8 +2,8 @@
 # Version: 0.1.0
 from __future__ import annotations
 
-import unittest
 import json
+import unittest
 
 from aether import Application, Module
 from aether_core import ApplicationState
@@ -49,9 +49,7 @@ class ASGIAdapterTests(unittest.IsolatedAsyncioTestCase):
         async def send(message: dict[str, object]) -> None:
             sent.append(message)
 
-        await adapter(
-            {"type": "http", "method": "GET", "path": "/"}, receive, send
-        )
+        await adapter({"type": "http", "method": "GET", "path": "/"}, receive, send)
 
         self.assertEqual(sent[0]["status"], 404)
         self.assertEqual(json.loads(sent[1]["body"]), {"detail": "Not Found"})

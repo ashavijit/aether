@@ -29,7 +29,7 @@ class CLITests(unittest.TestCase):
             }
             config_path.write_text(json.dumps(config), encoding="utf-8")
             (Path(directory) / "uv.lock").write_text(
-                '''requires-python = ">=3.12"
+                """requires-python = ">=3.12"
 
 [[package]]
 name = "aether-core"
@@ -47,11 +47,11 @@ hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 [[package.wheels]]
 url = "https://example.invalid/uvicorn.whl"
 hash = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-''',
+""",
                 encoding="utf-8",
             )
             (Path(directory) / "pyproject.toml").write_text(
-                '[tool.uv.workspace]\nmembers = []\n', encoding="utf-8"
+                "[tool.uv.workspace]\nmembers = []\n", encoding="utf-8"
             )
 
             with contextlib.redirect_stdout(io.StringIO()):
@@ -67,12 +67,12 @@ hash = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             self.assertEqual(locked_uvicorn["version"], "0.30.0")
             self.assertEqual(len(locked_uvicorn["hashes"]), 2)
 
-            with patch("aether_cli.commands.install.shutil.which", return_value="/usr/bin/uv"):
+            with patch(
+                "aether_cli.commands.install.shutil.which", return_value="/usr/bin/uv"
+            ):
                 with patch("aether_cli.commands.install.subprocess.run") as run:
                     run.return_value.returncode = 0
-                    self.assertEqual(
-                        main(["--config", str(config_path), "install"]), 0
-                    )
+                    self.assertEqual(main(["--config", str(config_path), "install"]), 0)
             install_args = run.call_args.args[0]
             self.assertIn("--locked", install_args)
             self.assertIn("--all-packages", install_args)
@@ -107,9 +107,7 @@ hash = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             )
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                status = main(
-                    ["--config", str(config_path), "inspect", "routes"]
-                )
+                status = main(["--config", str(config_path), "inspect", "routes"])
 
         self.assertEqual(status, 0)
         self.assertIn("POST    /users", output.getvalue())
@@ -121,7 +119,7 @@ hash = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             root = Path(directory)
             config_path = root / "aether.config.json"
             (root / "uv.lock").write_text(
-                '''requires-python = ">=3.12"
+                """requires-python = ">=3.12"
 
 [[package]]
 name = "uvicorn"
@@ -130,7 +128,7 @@ source = { registry = "https://pypi.org/simple" }
 [package.sdist]
 url = "https://example.invalid/uvicorn.tar.gz"
 hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-''',
+""",
                 encoding="utf-8",
             )
             with contextlib.redirect_stdout(io.StringIO()):
@@ -154,7 +152,9 @@ hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             self.assertEqual(written_config["server"]["workers"], 4)
             self.assertTrue((root / "aether.lock").is_file())
 
-            with patch("aether_cli.commands.install.shutil.which", return_value="/usr/bin/uv"):
+            with patch(
+                "aether_cli.commands.install.shutil.which", return_value="/usr/bin/uv"
+            ):
                 with patch("aether_cli.commands.install.subprocess.run") as run:
                     run.return_value.returncode = 0
                     self.assertEqual(

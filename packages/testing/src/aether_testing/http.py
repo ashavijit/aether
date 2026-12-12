@@ -62,7 +62,9 @@ class TestHttpClient:
         self._lifespan_in = asyncio.Queue()
         self._lifespan_out = asyncio.Queue()
         self._lifespan_task = asyncio.create_task(
-            self._app({"type": "lifespan"}, self._lifespan_in.get, self._lifespan_out.put)
+            self._app(
+                {"type": "lifespan"}, self._lifespan_in.get, self._lifespan_out.put
+            )
         )
         await self._lifespan_in.put({"type": "lifespan.startup"})
         message = await self._lifespan_out.get()

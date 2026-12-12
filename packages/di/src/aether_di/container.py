@@ -18,7 +18,7 @@ from aether_di.exceptions import (
     ScopeError,
 )
 from aether_di.graph import Binding, ModuleSpec, ProviderGraph
-from aether_di.providers import Provider, Scope, _MISSING, provider_scope
+from aether_di.providers import _MISSING, Provider, Scope, provider_scope
 from aether_di.tokens import Inject
 
 T = TypeVar("T")
@@ -73,12 +73,9 @@ class Container:
         next_path = [*path, binding]
         for token in self._dependency_tokens(binding.provider):
             dependency = self._lookup_dependency(binding.module, token, next_path)
-            if (
-                provider_scope(dependency.provider) is Scope.REQUEST
-                and any(
-                    provider_scope(parent.provider) is Scope.SINGLETON
-                    for parent in next_path
-                )
+            if provider_scope(dependency.provider) is Scope.REQUEST and any(
+                provider_scope(parent.provider) is Scope.SINGLETON
+                for parent in next_path
             ):
                 raise ScopeError(
                     "A singleton dependency path cannot retain a request-scoped "
@@ -180,9 +177,7 @@ class Container:
             return request_scope.instances[key]
 
         instance = await self._create(binding, [*path, binding])
-        await _register_cleanup(
-            self._current_exit_stack([*path, binding]), instance
-        )
+        await _register_cleanup(self._current_exit_stack([*path, binding]), instance)
         return instance
 
     async def _create(self, binding: Binding, path: list[Binding]) -> object:
@@ -198,7 +193,9 @@ class Container:
             if inspect.isawaitable(result):
                 return await result
             return result
-        raise DependencyError(f"Provider {provider.provide!r} has no constructible source")
+        raise DependencyError(
+            f"Provider {provider.provide!r} has no constructible source"
+        )
 
     async def _construct_class(
         self,
@@ -251,9 +248,8 @@ class Container:
         path: list[Binding],
     ) -> object:
         binding = self._lookup_dependency(module, token, path)
-        if (
-            provider_scope(binding.provider) is Scope.REQUEST
-            and any(provider_scope(parent.provider) is Scope.SINGLETON for parent in path)
+        if provider_scope(binding.provider) is Scope.REQUEST and any(
+            provider_scope(parent.provider) is Scope.SINGLETON for parent in path
         ):
             raise ScopeError(
                 "A singleton dependency path cannot retain request-scoped provider "
@@ -307,9 +303,7 @@ class Container:
         return tuple(tokens)
 
     def _current_exit_stack(self, path: Sequence[Binding]) -> AsyncExitStack:
-        if any(
-            provider_scope(binding.provider) is Scope.SINGLETON for binding in path
-        ):
+        if any(provider_scope(binding.provider) is Scope.SINGLETON for binding in path):
             return self._exit_stack
         scope = self._request_scope.get()
         return scope.exit_stack if scope is not None else self._exit_stack
@@ -317,6 +311,7 @@ class Container:
     def _ensure_open(self) -> None:
         if self._closed:
             raise ContainerClosedError("Container is closed")
+
 
 def _key(binding: Binding) -> _BindingKey:
     return binding.module, binding.token
@@ -352,6 +347,7 @@ def _injection_token(annotation: object) -> object:
 async def _register_cleanup(stack: AsyncExitStack, instance: object) -> None:
     async_close = getattr(instance, "aclose", None)
     if callable(async_close):
+
         async def close_async() -> None:
             result = async_close()
             if inspect.isawaitable(result):
@@ -361,6 +357,7 @@ async def _register_cleanup(stack: AsyncExitStack, instance: object) -> None:
         return
     close = getattr(instance, "close", None)
     if callable(close):
+
         async def close_sync_or_async() -> None:
             result = close()
             if inspect.isawaitable(result):

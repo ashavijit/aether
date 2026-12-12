@@ -7,6 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from aether_config import ProjectConfig
+
 from aether_cli.commands.config_check import DEFAULT_CONFIG_FILE
 
 
@@ -65,10 +66,7 @@ def _generate_resource(base_folder: Path, normalized: str) -> int:
     (feature_dir / "entities").mkdir()
 
     package_prefix = _import_prefix(base_folder, normalized)
-    init_header = (
-        "# Copyright (c) 2026 Aether contributors.\n"
-        "# Version: 0.1.0\n"
-    )
+    init_header = "# Copyright (c) 2026 Aether contributors.\n# Version: 0.1.0\n"
     (feature_dir / "__init__.py").write_text(
         f'{init_header}"""Feature package for {normalized}."""\n',
         encoding="utf-8",
@@ -260,7 +258,7 @@ def _component_template(
             f'@Controller("/{normalized}")\nclass {class_name}:',
             (
                 '    @Get("/")\n'
-                '    async def list_items(self) -> list[object]:\n'
+                "    async def list_items(self) -> list[object]:\n"
                 '        """Return controller items."""\n'
                 "        return []"
             ),
@@ -294,7 +292,13 @@ def _component_template(
     if kind == "filter":
         return (
             "from aether import Injectable\n"
-            "from aether_http import Catch, HTTPException, JSONResponse, Request, Response",
+            "from aether_http import (\n"
+            "    Catch,\n"
+            "    HTTPException,\n"
+            "    JSONResponse,\n"
+            "    Request,\n"
+            "    Response,\n"
+            ")",
             f"@Injectable()\n@Catch(HTTPException)\nclass {class_name}:",
             (
                 "    async def catch(\n"

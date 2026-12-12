@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 from aether_config import ProjectConfig
+
 from aether_cli.commands.config_check import CLI_VERSION, validate_config
 from aether_cli.commands.lock import lock_path, write_lock
 
@@ -35,9 +36,7 @@ def run_prod(
         raise ValueError("Set --app or 'application' in aether.config.json")
 
     raw_server = raw.get("server")
-    server: dict[str, object] = (
-        dict(raw_server) if isinstance(raw_server, dict) else {}
-    )
+    server: dict[str, object] = dict(raw_server) if isinstance(raw_server, dict) else {}
     if host is not None:
         server["host"] = host
     else:

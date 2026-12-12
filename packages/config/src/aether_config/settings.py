@@ -10,16 +10,14 @@ import types
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from pathlib import Path
-from typing import TypeVar, Union, cast, get_args, get_origin, get_type_hints
-
-SettingsT = TypeVar("SettingsT", bound="Settings")
+from typing import Union, cast, get_args, get_origin, get_type_hints
 
 
 class Settings:
     """Base class for dataclass settings loaded from JSON and environment values."""
 
     @classmethod
-    def load(
+    def load[SettingsT: "Settings"](
         cls: type[SettingsT],
         *,
         file: str | Path,
@@ -35,7 +33,7 @@ class Settings:
         )
 
 
-def load_settings(
+def load_settings[SettingsT: "Settings"](
     settings_type: type[SettingsT],
     *,
     file: str | Path,
@@ -62,7 +60,9 @@ def load_settings(
         if not all(part.isidentifier() for part in parts):
             raise ValueError(f"Invalid settings environment variable {name!r}")
         _set_nested(values, parts, value)
-    return cast(SettingsT, _build_dataclass(settings_type, values, settings_type.__name__))
+    return cast(
+        SettingsT, _build_dataclass(settings_type, values, settings_type.__name__)
+    )
 
 
 def _build_dataclass(
@@ -149,4 +149,4 @@ def _set_nested(target: dict[str, object], path: list[str], value: str) -> None:
     current[path[-1]] = value
 
 
-__all__ = ["Settings", "SettingsT", "load_settings"]
+__all__ = ["Settings", "load_settings"]

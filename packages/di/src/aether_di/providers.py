@@ -11,6 +11,7 @@ from aether_di.exceptions import DependencyError
 
 T = TypeVar("T")
 _MISSING = object()
+_INJECTABLE_ATTRIBUTE = "__aether_injectable__"
 
 
 class Scope(StrEnum):
@@ -28,16 +29,22 @@ class InjectableOptions:
     scope: Scope
 
 
-def Injectable(
-    *, scope: Scope | str = Scope.SINGLETON
-) -> Callable[[type[T]], type[T]]:
-    """Attach a default lifetime to a provider class without constructing it."""
+def Injectable(*, scope: Scope | str = Scope.SINGLETON) -> Callable[[type[T]], type[T]]:
+    """Attach a default lifetime to a provider class without constructing it.
+
+    Args:
+        scope: Default provider lifetime (``Scope.SINGLETON``,
+            ``Scope.REQUEST``, or ``Scope.TRANSIENT``).
+
+    Returns:
+        Class decorator preserving the decorated class type.
+    """
     normalized_scope = Scope(scope)
 
     def decorate(provider_class: type[T]) -> type[T]:
         setattr(
             provider_class,
-            "__aether_injectable__",
+            _INJECTABLE_ATTRIBUTE,
             InjectableOptions(scope=normalized_scope),
         )
         return provider_class
@@ -68,7 +75,21 @@ class Provider:
         inject: Sequence[object] = (),
         scope: Scope | str | None = None,
     ) -> None:
-        """Create a provider mapping a token to exactly one source."""
+        """Create a provider mapping a token to exactly one source.
+
+        Args:
+            provide: Injection token (class or ``Token`` instance).
+            use_class: Concrete class to instantiate for the token.
+            use_factory: Sync or async factory callable producing the value.
+            use_value: Pre-built value bound directly to the token.
+            use_existing: Alias token pointing to an existing provider.
+            inject: Positional dependency tokens passed to ``use_factory``.
+            scope: Optional lifetime overriding ``@Injectable(scope=...)``.
+
+        Raises:
+            ValueError: If zero or more than one provider source is given.
+            TypeError: If ``provide`` is not hashable.
+        """
         sources = sum(
             (
                 use_class is not None,
@@ -90,9 +111,7 @@ class Provider:
         object.__setattr__(self, "use_value", use_value)
         object.__setattr__(self, "use_existing", use_existing)
         object.__setattr__(self, "inject", tuple(inject))
-        object.__setattr__(
-            self, "scope", Scope(scope) if scope is not None else None
-        )
+        object.__setattr__(self, "scope", Scope(scope) if scope is not None else None)
 
 
 def provider_scope(provider: Provider) -> Scope:

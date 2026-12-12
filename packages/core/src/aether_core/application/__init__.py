@@ -7,10 +7,11 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import TypeVar, cast
 
+from aether_di import Container, Provider
+
 from aether_core.exceptions import ApplicationStateError
 from aether_core.lifecycle import LifecycleEntry, LifecycleManager
 from aether_core.modules import ModuleGraph, build_module_graph
-from aether_di import Container, Provider
 
 T = TypeVar("T")
 
@@ -59,7 +60,17 @@ class Application:
         version: str | None = None,
         shutdown_timeout: float | None = 10.0,
     ) -> Application:
-        """Create an unstarted application; call ``await app.start()`` next."""
+        """Create an unstarted application; call ``await app.start()`` next.
+
+        Args:
+            root_module: Entry ``@Module`` class composing the application graph.
+            title: Optional application/API title.
+            version: Optional application/API semantic version.
+            shutdown_timeout: Maximum seconds to wait for shutdown hooks.
+
+        Returns:
+            An unstarted ``Application`` in ``ApplicationState.NEW``.
+        """
         return cls(
             root_module,
             title=title,
@@ -82,7 +93,13 @@ class Application:
         return self._container
 
     async def start(self) -> None:
-        """Validate modules, create providers, and run startup hooks."""
+        """Validate modules, create providers, and run startup hooks.
+
+        Raises:
+            ApplicationStateError: If the application is not in ``NEW`` state.
+            ModuleDefinitionError: If the module graph is invalid or cyclic.
+            DependencyError: If DI bindings fail validation.
+        """
         if self.state is not ApplicationState.NEW:
             raise ApplicationStateError(
                 f"Cannot start application in state {self.state.value!r}"
@@ -107,7 +124,17 @@ class Application:
             raise
 
     async def resolve(self, token: object) -> T:
-        """Resolve a provider by token while the application is running."""
+        """Resolve a provider by token while the application is running.
+
+        Args:
+            token: Provider class or ``Token`` registered in the root module scope.
+
+        Returns:
+            The resolved provider instance.
+
+        Raises:
+            ApplicationStateError: If the application is not ``RUNNING``.
+        """
         if self.state is not ApplicationState.RUNNING:
             raise ApplicationStateError(
                 "Application providers can only be resolved while it is running"

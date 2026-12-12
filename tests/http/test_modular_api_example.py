@@ -6,6 +6,7 @@ import json
 import unittest
 
 from aether_http import ASGIAdapter
+
 from examples.modular_api.main import create_app
 
 

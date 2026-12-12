@@ -13,6 +13,7 @@ from typing import Annotated, get_args, get_origin, get_type_hints
 
 from aether_core import Application
 from aether_core.metadata import module_metadata
+
 from aether_http.controllers import ControllerMetadata, RouteMetadata
 from aether_http.exceptions import HTTPException
 from aether_http.requests import Body, Header, Param, Query, Request
@@ -92,9 +93,7 @@ class Router:
         for module in modules:
             metadata = module_metadata(module)
             for controller in metadata.controllers:
-                controller_metadata = getattr(
-                    controller, "__aether_controller__", None
-                )
+                controller_metadata = getattr(controller, "__aether_controller__", None)
                 if not isinstance(controller_metadata, ControllerMetadata):
                     raise ValueError(
                         f"Controller {controller.__qualname__} needs @Controller"
@@ -166,7 +165,9 @@ class Router:
                 return route, matched.groupdict()
         if path_matches:
             allowed = sorted({route.method for route in path_matches})
-            raise HTTPException(405, f"Method not allowed; allowed: {', '.join(allowed)}")
+            raise HTTPException(
+                405, f"Method not allowed; allowed: {', '.join(allowed)}"
+            )
         raise HTTPException(404, "Not Found")
 
 
@@ -270,7 +271,9 @@ def _compile_path(path: str) -> tuple[re.Pattern[str], tuple[str, ...]]:
             names.append(name)
             pattern_segments.append(f"(?P<{name}>[^/]+)")
         elif "{" in segment or "}" in segment:
-            raise ValueError(f"Path parameters must occupy a complete segment: {segment}")
+            raise ValueError(
+                f"Path parameters must occupy a complete segment: {segment}"
+            )
         else:
             pattern_segments.append(re.escape(segment))
     pattern_path = "/" + "/".join(pattern_segments) if pattern_segments else "/"

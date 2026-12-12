@@ -93,7 +93,9 @@ class Request:
             try:
                 self._json_value = json.loads(self.body)
             except (json.JSONDecodeError, UnicodeDecodeError) as error:
-                raise HTTPException(400, "Request body must contain valid JSON") from error
+                raise HTTPException(
+                    400, "Request body must contain valid JSON"
+                ) from error
             self._json_loaded = True
         return self._json_value
 

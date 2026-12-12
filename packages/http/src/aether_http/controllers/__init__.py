@@ -11,6 +11,14 @@ from typing import TypeVar
 T = TypeVar("T", bound=type)
 Handler = Callable[..., object]
 
+_CONTROLLER_ATTR = "__aether_controller__"
+_ROUTE_ATTR = "__aether_route__"
+_RESPONSES_ATTR = "__aether_responses__"
+_SECURITY_ATTR = "__aether_security__"
+_CATCHES_ATTR = "__aether_catches__"
+_MIDDLEWARE_ATTR = "__aether_middleware__"
+_HTTP_CODE_ATTR = "__aether_http_code__"
+
 
 @dataclass(frozen=True, slots=True)
 class ControllerMetadata:
@@ -46,11 +54,19 @@ def Controller(
     *,
     tags: Sequence[str] | None = None,
 ) -> Callable[[T], T]:
-    """Declare a controller URL prefix and its documentation tags."""
+    """Declare a controller URL prefix and its documentation tags.
+
+    Args:
+        prefix: Base URL path prepended to every route on the controller.
+        tags: OpenAPI operation tags applied to all controller routes.
+
+    Returns:
+        Class decorator attaching ``ControllerMetadata``.
+    """
     metadata = ControllerMetadata(_normalize_prefix(prefix), tuple(tags or ()))
 
     def decorate(controller_class: T) -> T:
-        setattr(controller_class, "__aether_controller__", metadata)
+        setattr(controller_class, _CONTROLLER_ATTR, metadata)
         return controller_class
 
     return decorate
@@ -73,7 +89,7 @@ def _route(
     )
 
     def decorate(handler: Handler) -> Handler:
-        override_code = getattr(handler, "__aether_http_code__", None)
+        override_code = getattr(handler, _HTTP_CODE_ATTR, None)
         effective_route = (
             RouteMetadata(
                 method=route.method,
@@ -86,7 +102,7 @@ def _route(
             if isinstance(override_code, int)
             else route
         )
-        setattr(handler, "__aether_route__", effective_route)
+        setattr(handler, _ROUTE_ATTR, effective_route)
         return handler
 
     return decorate
@@ -166,13 +182,13 @@ def ApiResponse(
     response = ResponseMetadata(status_code, description, model)
 
     def decorate(handler: Handler) -> Handler:
-        existing = tuple(getattr(handler, "__aether_responses__", ()))
-        setattr(handler, "__aether_responses__", (*existing, response))
-        route = getattr(handler, "__aether_route__", None)
+        existing = tuple(getattr(handler, _RESPONSES_ATTR, ()))
+        setattr(handler, _RESPONSES_ATTR, (*existing, response))
+        route = getattr(handler, _ROUTE_ATTR, None)
         if isinstance(route, RouteMetadata):
             setattr(
                 handler,
-                "__aether_route__",
+                _ROUTE_ATTR,
                 RouteMetadata(
                     method=route.method,
                     path=route.path,
@@ -193,8 +209,8 @@ def ApiBearerAuth(name: str = "BearerAuth") -> Callable[[T | Handler], T | Handl
         raise ValueError("Security scheme name must not be empty")
 
     def decorate(target: T | Handler) -> T | Handler:
-        existing = tuple(getattr(target, "__aether_security__", ()))
-        setattr(target, "__aether_security__", (*existing, name))
+        existing = tuple(getattr(target, _SECURITY_ATTR, ()))
+        setattr(target, _SECURITY_ATTR, (*existing, name))
         return target
 
     return decorate
@@ -224,7 +240,7 @@ def Catch(*exception_types: type[BaseException]) -> Callable[[T], T]:
         raise TypeError("Catch requires one or more exception classes")
 
     def decorate(filter_class: T) -> T:
-        setattr(filter_class, "__aether_catches__", tuple(exception_types))
+        setattr(filter_class, _CATCHES_ATTR, tuple(exception_types))
         return filter_class
 
     return decorate
@@ -232,8 +248,9 @@ def Catch(*exception_types: type[BaseException]) -> Callable[[T], T]:
 
 def Middleware() -> Callable[[T], T]:
     """Mark a class as an HTTP middleware provider for adapter registration."""
+
     def decorate(middleware_class: T) -> T:
-        setattr(middleware_class, "__aether_middleware__", True)
+        setattr(middleware_class, _MIDDLEWARE_ATTR, True)
         return middleware_class
 
     return decorate
@@ -252,14 +269,21 @@ def _append_metadata(
 
 
 def HttpCode(status_code: int) -> Callable[[Handler], Handler]:
-    """Override the default HTTP success status code on a controller method."""
+    """Override the default HTTP success status code on a controller method.
+
+    Args:
+        status_code: HTTP status code (for example ``200`` or ``202``).
+
+    Returns:
+        Method decorator updating route status metadata.
+    """
 
     def decorate(handler: Handler) -> Handler:
-        route = getattr(handler, "__aether_route__", None)
+        route = getattr(handler, _ROUTE_ATTR, None)
         if isinstance(route, RouteMetadata):
             setattr(
                 handler,
-                "__aether_route__",
+                _ROUTE_ATTR,
                 RouteMetadata(
                     method=route.method,
                     path=route.path,
@@ -270,7 +294,7 @@ def HttpCode(status_code: int) -> Callable[[Handler], Handler]:
                 ),
             )
         else:
-            setattr(handler, "__aether_http_code__", status_code)
+            setattr(handler, _HTTP_CODE_ATTR, status_code)
         return handler
 
     return decorate

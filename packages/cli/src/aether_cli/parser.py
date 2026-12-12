@@ -8,6 +8,7 @@ import argparse
 from pathlib import Path
 
 from aether_config import ProjectConfig
+
 from aether_cli.commands import (
     DEFAULT_CONFIG_FILE,
     check_lock,
@@ -38,7 +39,9 @@ _GENERATE_KINDS = (
 def make_parser() -> argparse.ArgumentParser:
     """Create the top-level ``aether`` argument parser."""
     parser = argparse.ArgumentParser(prog="aether")
-    parser.add_argument("--config", default=DEFAULT_CONFIG_FILE, help="project JSON file")
+    parser.add_argument(
+        "--config", default=DEFAULT_CONFIG_FILE, help="project JSON file"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("config-check", help="validate project configuration")
     commands.add_parser("lock", help="write aether.lock from the resolved uv.lock")

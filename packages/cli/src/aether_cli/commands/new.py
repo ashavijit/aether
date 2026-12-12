@@ -43,8 +43,7 @@ def new_project(name: str, *, base_dir: Path | None = None) -> int:
     (source / "main.py").write_text(_main_template(package_name), encoding="utf-8")
 
     (tests_dir / "__init__.py").write_text(
-        "# Copyright (c) 2026 Aether contributors.\n"
-        "# Version: 0.1.0\n",
+        "# Copyright (c) 2026 Aether contributors.\n# Version: 0.1.0\n",
         encoding="utf-8",
     )
     (tests_dir / "test_app_e2e.py").write_text(
@@ -70,7 +69,7 @@ where = ["."]
         encoding="utf-8",
     )
     (root / "README.md").write_text(
-        f'''<!-- Copyright (c) 2026 Aether contributors. -->
+        f"""<!-- Copyright (c) 2026 Aether contributors. -->
 <!-- Version: 0.1.0 -->
 
 # {root.name}
@@ -86,7 +85,7 @@ Run end-to-end tests with:
 ```bash
 uv run python -m unittest discover -s tests
 ```
-''',
+""",
         encoding="utf-8",
     )
     (root / DEFAULT_CONFIG_FILE).write_text(
@@ -222,7 +221,9 @@ class AppE2ETests(unittest.IsolatedAsyncioTestCase):
             client = test_app.create_http_client()
             response = await client.get("/")
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json(), {{"message": "Hello from {package_name}"}})
+            self.assertEqual(
+                response.json(), {{"message": "Hello from {package_name}"}}
+            )
 '''
 
 
