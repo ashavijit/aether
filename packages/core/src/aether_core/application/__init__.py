@@ -79,6 +79,11 @@ class Application:
         )
 
     @property
+    def is_ready(self) -> bool:
+        """Return ``True`` when the application is running and ready to serve."""
+        return self.state is ApplicationState.RUNNING
+
+    @property
     def graph(self) -> ModuleGraph:
         """Return the discovered module graph after startup begins."""
         if self._graph is None:

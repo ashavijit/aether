@@ -5,6 +5,21 @@
 
 Package versions are managed independently. Entries name the distributions they apply to.
 
+## 0.3.0 — unreleased
+
+### Added
+
+- `CircuitBreaker`, `CircuitBreakerConfig`, `CircuitOpenError`, and `CircuitState` in `aether_core` / `aether`.
+- `retry_async` and `@Retry` exponential-backoff retry helper and decorator in `aether_core` / `aether`.
+- `PageRequest`, `Page[T]`, and `paginate` offset pagination primitives in `aether_core` / `aether`.
+- `Application.is_ready` readiness probe property in `aether_core`.
+- URI-based API versioning via `@Version(...)` decorator and `ASGIAdapter.enable_versioning(prefix="v")`.
+- `FileResponse(path, *, filename=None, media_type=None)` in `aether_http`.
+- URL-encoded form body parsing via `Request.form()` and `Form` parameter marker.
+- `MemoryHealthIndicator` and `DiskHealthIndicator` in `aether_http.health`.
+- `TrimPipe` and `LowercasePipe` transformation pipes in `aether_http.pipes`.
+- `ETagMiddleware` (SHA-256 `ETag` + `304 Not Modified` on `If-None-Match`) and `CORSMiddleware` `expose_headers` / `max_age` options.
+
 ## 0.2.0 — unreleased
 
 ### Added

@@ -16,7 +16,7 @@ from aether_core.metadata import ModuleMetadata, module_metadata
 
 from aether_http.controllers import ControllerMetadata, RouteMetadata
 from aether_http.exceptions import HTTPException
-from aether_http.requests import Body, Cookies, Header, Param, Query, Request
+from aether_http.requests import Body, Cookies, Form, Header, Param, Query, Request
 
 
 class ParameterSource(StrEnum):
@@ -27,6 +27,7 @@ class ParameterSource(StrEnum):
     HEADER = "header"
     COOKIE = "cookie"
     BODY = "body"
+    FORM = "form"
     REQUEST = "request"
 
 
@@ -64,6 +65,7 @@ class Route:
     metadata: RouteMetadata
     pipes: tuple[object, ...] = ()
     response_headers: tuple[tuple[bytes, bytes], ...] = ()
+    versions: tuple[str, ...] = ()
 
 
 class Router:
@@ -90,19 +92,44 @@ class Router:
         application: Application,
         *,
         prefix: str = "",
+        version_prefix: str = "",
     ) -> Router:
         """Compile route declarations from the application's module graph."""
-        return cls.from_graph(application.graph, prefix=prefix)
+        return cls.from_graph(
+            application.graph, prefix=prefix, version_prefix=version_prefix
+        )
 
     @classmethod
-    def from_graph(cls, graph: ModuleGraph, *, prefix: str = "") -> Router:
+    def from_graph(
+        cls,
+        graph: ModuleGraph,
+        *,
+        prefix: str = "",
+        version_prefix: str = "",
+    ) -> Router:
         """Compile route declarations from a ``ModuleGraph``."""
-        return cls._compile(graph.modules, graph.metadata_for, prefix=prefix)
+        return cls._compile(
+            graph.modules,
+            graph.metadata_for,
+            prefix=prefix,
+            version_prefix=version_prefix,
+        )
 
     @classmethod
-    def from_modules(cls, modules: Sequence[type], *, prefix: str = "") -> Router:
+    def from_modules(
+        cls,
+        modules: Sequence[type],
+        *,
+        prefix: str = "",
+        version_prefix: str = "",
+    ) -> Router:
         """Compile route declarations from an already discovered module graph."""
-        return cls._compile(modules, module_metadata, prefix=prefix)
+        return cls._compile(
+            modules,
+            module_metadata,
+            prefix=prefix,
+            version_prefix=version_prefix,
+        )
 
     @classmethod
     def _compile(
@@ -111,6 +138,7 @@ class Router:
         metadata_lookup: Callable[[type], ModuleMetadata],
         *,
         prefix: str = "",
+        version_prefix: str = "",
     ) -> Router:
         routes: list[Route] = []
         for module in modules:
@@ -130,60 +158,87 @@ class Router:
                 class_filters = tuple(getattr(controller, "__aether_filters__", ()))
                 class_pipes = tuple(getattr(controller, "__aether_pipes__", ()))
                 class_security = tuple(getattr(controller, "__aether_security__", ()))
+                class_versions = tuple(getattr(controller, "__aether_version__", ()))
                 for handler_name, function in inspect.getmembers(
                     controller, predicate=inspect.isfunction
                 ):
                     route_metadata = getattr(function, "__aether_route__", None)
                     if not isinstance(route_metadata, RouteMetadata):
                         continue
-                    full_path = _join_path(
-                        _join_path(prefix, controller_metadata.prefix),
-                        route_metadata.path,
+                    method_versions = tuple(getattr(function, "__aether_version__", ()))
+                    effective_versions = method_versions or class_versions
+                    parameters = _compile_parameters(
+                        function,
+                        _compile_path(
+                            _join_path(
+                                _join_path(prefix, controller_metadata.prefix),
+                                route_metadata.path,
+                            )
+                        )[1],
                     )
-                    pattern, path_names = _compile_path(full_path)
-                    parameters = _compile_parameters(function, path_names)
                     return_annotation = _handler_return_annotation(function)
-                    routes.append(
-                        Route(
-                            method=route_metadata.method,
-                            path=full_path,
-                            pattern=pattern,
-                            path_parameter_names=path_names,
-                            module=module,
-                            controller=controller,
-                            handler_name=handler_name,
-                            handler_function=function,
-                            response_annotation=return_annotation,
-                            parameters=parameters,
-                            tags=controller_metadata.tags,
-                            guards=(
-                                *class_guards,
-                                *tuple(getattr(function, "__aether_guards__", ())),
-                            ),
-                            interceptors=(
-                                *class_interceptors,
-                                *tuple(
-                                    getattr(function, "__aether_interceptors__", ())
-                                ),
-                            ),
-                            filters=(
-                                *class_filters,
-                                *tuple(getattr(function, "__aether_filters__", ())),
-                            ),
-                            security=(
-                                *class_security,
-                                *tuple(getattr(function, "__aether_security__", ())),
-                            ),
-                            metadata=route_metadata,
-                            pipes=(
-                                *class_pipes,
-                                *tuple(getattr(function, "__aether_pipes__", ())),
-                            ),
-                            response_headers=tuple(
-                                getattr(function, "__aether_response_headers__", ())
-                            ),
+                    version_entries: tuple[tuple[str, tuple[str, ...]], ...]
+                    if version_prefix and effective_versions:
+                        clean_ver_prefix = version_prefix.strip("/")
+                        version_entries = tuple(
+                            (
+                                _join_path(prefix, f"{clean_ver_prefix}{ver}"),
+                                (ver,),
+                            )
+                            for ver in effective_versions
                         )
-                    )
+                    else:
+                        version_entries = ((prefix, effective_versions),)
+                    for base_prefix, route_versions in version_entries:
+                        full_path = _join_path(
+                            _join_path(base_prefix, controller_metadata.prefix),
+                            route_metadata.path,
+                        )
+                        pattern, path_names = _compile_path(full_path)
+                        routes.append(
+                            Route(
+                                method=route_metadata.method,
+                                path=full_path,
+                                pattern=pattern,
+                                path_parameter_names=path_names,
+                                module=module,
+                                controller=controller,
+                                handler_name=handler_name,
+                                handler_function=function,
+                                response_annotation=return_annotation,
+                                parameters=parameters,
+                                tags=controller_metadata.tags,
+                                guards=(
+                                    *class_guards,
+                                    *tuple(getattr(function, "__aether_guards__", ())),
+                                ),
+                                interceptors=(
+                                    *class_interceptors,
+                                    *tuple(
+                                        getattr(function, "__aether_interceptors__", ())
+                                    ),
+                                ),
+                                filters=(
+                                    *class_filters,
+                                    *tuple(getattr(function, "__aether_filters__", ())),
+                                ),
+                                security=(
+                                    *class_security,
+                                    *tuple(
+                                        getattr(function, "__aether_security__", ())
+                                    ),
+                                ),
+                                metadata=route_metadata,
+                                pipes=(
+                                    *class_pipes,
+                                    *tuple(getattr(function, "__aether_pipes__", ())),
+                                ),
+                                response_headers=tuple(
+                                    getattr(function, "__aether_response_headers__", ())
+                                ),
+                                versions=route_versions,
+                            )
+                        )
         return cls(routes)
 
     def match(self, method: str, path: str) -> tuple[Route, dict[str, str]]:
@@ -252,6 +307,9 @@ def _compile_parameters(
             source_name = marker.name or parameter.name
         elif isinstance(marker, Body):
             source, source_name = ParameterSource.BODY, parameter.name
+        elif isinstance(marker, Form):
+            source = ParameterSource.FORM
+            source_name = marker.name or ""
         elif parameter.name in path_parameter_names:
             source, source_name = ParameterSource.PATH, parameter.name
         else:
@@ -290,7 +348,7 @@ def _annotation_marker(annotation: object) -> tuple[object, object | None]:
     if get_origin(annotation) is Annotated:
         base_type, *metadata = get_args(annotation)
         for marker in metadata:
-            if isinstance(marker, (Param, Query, Header, Cookies, Body)):
+            if isinstance(marker, (Param, Query, Header, Cookies, Body, Form)):
                 return base_type, marker
         return base_type, None
     return annotation, None

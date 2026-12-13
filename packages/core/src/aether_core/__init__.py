@@ -24,6 +24,15 @@ from aether_core.metadata import (
     module_metadata,
 )
 from aether_core.modules import ModuleGraph, build_module_graph
+from aether_core.pagination import Page, PageRequest, paginate
+from aether_core.resilience import (
+    CircuitBreaker,
+    CircuitBreakerConfig,
+    CircuitOpenError,
+    CircuitState,
+    Retry,
+    retry_async,
+)
 
 __all__ = [
     "__version__",
@@ -31,6 +40,10 @@ __all__ = [
     "Application",
     "ApplicationState",
     "ApplicationStateError",
+    "CircuitBreaker",
+    "CircuitBreakerConfig",
+    "CircuitOpenError",
+    "CircuitState",
     "DynamicModule",
     "Global",
     "Module",
@@ -41,8 +54,13 @@ __all__ = [
     "OnApplicationShutdown",
     "OnModuleDestroy",
     "OnModuleInit",
+    "Page",
+    "PageRequest",
     "Reflector",
+    "Retry",
     "SetMetadata",
     "build_module_graph",
     "module_metadata",
+    "paginate",
+    "retry_async",
 ]

@@ -20,6 +20,7 @@ _MIDDLEWARE_ATTR = "__aether_middleware__"
 _HTTP_CODE_ATTR = "__aether_http_code__"
 _PIPES_ATTR = "__aether_pipes__"
 _RESPONSE_HEADERS_ATTR = "__aether_response_headers__"
+_VERSION_ATTR = "__aether_version__"
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,6 +341,32 @@ def ResponseHeader(name: str, value: str) -> Callable[[Handler], Handler]:
     return decorate
 
 
+def Version(versions: str | Sequence[str]) -> Callable[[T | Handler], T | Handler]:
+    """Declare one or more API versions on a controller class or route method.
+
+    Args:
+        versions: Version identifier (for example ``"1"``) or sequence of versions.
+
+    Returns:
+        Decorator attaching API version metadata.
+    """
+    normalized = (
+        (versions,)
+        if isinstance(versions, str)
+        else tuple(str(item) for item in versions)
+    )
+    cleaned = tuple(item.strip().lstrip("v") for item in normalized if item.strip())
+    if not cleaned:
+        raise ValueError("Version requires at least one non-empty version string")
+
+    def decorate(target: T | Handler) -> T | Handler:
+        existing = tuple(getattr(target, _VERSION_ATTR, ()))
+        setattr(target, _VERSION_ATTR, (*existing, *cleaned))
+        return target
+
+    return decorate
+
+
 def _normalize_prefix(prefix: str) -> str:
     if not prefix or prefix == "/":
         return ""
@@ -372,4 +399,5 @@ __all__ = [
     "UseGuards",
     "UseInterceptors",
     "UsePipes",
+    "Version",
 ]

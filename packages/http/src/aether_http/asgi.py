@@ -74,6 +74,7 @@ class ASGIAdapter:
         openapi_url: str | None = "/openapi.json",
         max_body_bytes: int = 10 * 1024 * 1024,
         global_prefix: str = "",
+        version_prefix: str = "",
     ) -> None:
         """Wrap an application and configure API and interactive docs URLs."""
         if (docs_url or redoc_url) and not openapi_url:
@@ -87,6 +88,7 @@ class ASGIAdapter:
         self.openapi_url = _normalize_docs_path(openapi_url)
         self.max_body_bytes = max_body_bytes
         self.global_prefix = _normalize_global_prefix(global_prefix)
+        self.version_prefix = version_prefix.strip("/")
         self._openapi_config = OpenAPIConfig(
             title=self.title,
             version=self.version,
@@ -106,6 +108,14 @@ class ASGIAdapter:
     def set_global_prefix(self, prefix: str) -> ASGIAdapter:
         """Set a global URL prefix (for example ``'/api/v1'``) for all routes."""
         self.global_prefix = _normalize_global_prefix(prefix)
+        return self
+
+    def enable_versioning(self, prefix: str = "v") -> ASGIAdapter:
+        """Enable URI-based API versioning (for example ``/v1/...``)."""
+        cleaned = prefix.strip("/")
+        if not cleaned:
+            raise ValueError("Version prefix must not be empty")
+        self.version_prefix = cleaned
         return self
 
     async def __call__(
@@ -205,7 +215,9 @@ class ASGIAdapter:
                 )
             try:
                 router = Router.from_application(
-                    self.application, prefix=self.global_prefix
+                    self.application,
+                    prefix=self.global_prefix,
+                    version_prefix=self.version_prefix,
                 )
                 reserved_paths = {
                     path
@@ -492,6 +504,9 @@ async def _bind_parameters(
             value = request.cookies.get(plan.source_name)
         elif plan.source is ParameterSource.BODY:
             value = await request.json()
+        elif plan.source is ParameterSource.FORM:
+            form_data = await request.form()
+            value = form_data.get(plan.source_name) if plan.source_name else form_data
         else:
             raise RuntimeError(f"Unsupported parameter source {plan.source!r}")
 
