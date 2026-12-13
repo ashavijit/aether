@@ -3,18 +3,18 @@
 
 <div align="center">
 
-<img src="docs/assets/aether-logo.svg" alt="Aether Logo" width="132" height="132" />
+<img src="docs/assets/aether-logo.svg" alt="Aether Monochrome Logo" width="128" height="128" />
 
 # Aether
 
 **A modular, async-first, Nest-inspired Python 3.12+ application framework.**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/ashavijit/aether/ci.yml?branch=main&style=flat-square&logo=githubactions&label=CI)](https://github.com/ashavijit/aether/actions)
-[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![Typing](https://img.shields.io/badge/typing.Any-Zero-10B981?style=flat-square)](tests/architecture/test_public_metadata.py)
-[![Coverage](https://img.shields.io/badge/Branch%20Coverage-90%25%2B-22C55E?style=flat-square)](#development)
-[![Code style: Ruff](https://img.shields.io/badge/Code%20Style-Ruff-D7FF64?style=flat-square&logo=ruff&logoColor=black)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/ashavijit/aether/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI&color=18181B)](https://github.com/ashavijit/aether/actions)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-18181B?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Typing](https://img.shields.io/badge/typing.Any-Zero-18181B?style=flat-square)](tests/architecture/test_public_metadata.py)
+[![Coverage](https://img.shields.io/badge/Branch%20Coverage-90%25%2B-18181B?style=flat-square)](#development)
+[![Code style: Ruff](https://img.shields.io/badge/Style-Ruff%20%2B%20mypy%20strict-18181B?style=flat-square&logo=ruff&logoColor=white)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-18181B?style=flat-square)](LICENSE)
 
 [Public API](docs/reference/public-api.md) · [Core & DI](docs/guides/core.md) · [HTTP & OpenAPI](docs/guides/http.md) · [Ecosystem](docs/guides/ecosystem.md) · [CLI & Config](docs/guides/configuration-and-cli.md)
 
@@ -22,15 +22,32 @@
 
 ---
 
-## ✨ Why Aether?
+## ✨ Highlights
 
-Aether brings **NestJS-style modular architecture** to modern **Python 3.12+** without `typing.Any`, without import-time side effects, and without locking your core domain to HTTP:
+Aether brings **NestJS-style modular architecture** to modern **Python 3.12+** with **zero `typing.Any`**, strict `mypy`, no import-time side effects, and **90%+ branch coverage**:
 
-- **🧩 Explicit Module Graph**: `@Module`, `@Global`, `DynamicModule` (`for_root` / `for_root_async`), strict export visibility, and upfront cycle detection.
-- **💉 Constructor DI**: `@Injectable`, `Scope.SINGLETON` / `REQUEST` / `TRANSIENT`, `Token[T]`, `Annotated[Proto, Inject(TOKEN)]`, and captive-dependency checks.
-- **🔄 Deterministic Lifecycle**: `OnModuleInit`, `OnApplicationBootstrap`, `OnModuleDestroy`, `OnApplicationShutdown`, `AsyncExitStack` teardown, and startup rollback.
-- **🌐 Optional ASGI HTTP**: `@Controller`, `@Get`/`@Post`/`@Put`/`@Patch`/`@Delete`, `@HttpCode`, `@ResponseHeader`, `ValidationPipe` (with Pydantic `model_validate`), `@UseGuards`, `@UseInterceptors`, `@UseFilters`, `CORSMiddleware`, `StreamingResponse`, `SSEResponse`, `@WebSocketGateway`, and OpenAPI 3.1 (`/docs`, `/redoc`).
-- **⚡ Ecosystem & CLI**: `aether-events`, `aether-jobs` (`@Interval`, `@Cron`), `aether-database`, `aether-redis`, `aether-testing` (`TestApplication`, `TestHttpClient`), and a full CLI (`new`, `g`, `prod`, `lock`, `install`, `doctor`, `test`, `build`).
+- **🧩 Module Graph**: `@Module`, `@Global`, `DynamicModule` (`for_root` / `for_root_async`), `@SetMetadata` + `Reflector`, strict export visibility, and upfront cycle checks.
+- **💉 Constructor DI**: `@Injectable`, `Scope.SINGLETON` / `REQUEST` / `TRANSIENT`, `Token[T]`, `Annotated[Proto, Inject(TOKEN)]`, and captive-dependency validation.
+- **🔄 Lifecycle Management**: `OnModuleInit`, `OnApplicationBootstrap`, `OnModuleDestroy`, `OnApplicationShutdown`, `AsyncExitStack` teardown, and startup rollback.
+- **🌐 ASGI HTTP & Transports**: `@Controller`, `@Get`/`@Post`/`@Put`/`@Patch`/`@Delete`, `@HttpCode`, `@ResponseHeader`, `Cookies`, multi-value `Query` lists, `ValidationPipe` (with Pydantic `model_validate`), `@UseGuards`, `@UseInterceptors` (`TimeoutInterceptor`, `CacheInterceptor`), `@UseFilters`, `RateLimitGuard`, `CORSMiddleware`, `CompressionMiddleware`, `RequestIdMiddleware`, `LoggingMiddleware`, `StaticFilesMiddleware`, `StreamingResponse`, `SSEResponse`, `@WebSocketGateway`, `HealthCheckService`, and OpenAPI 3.1 (`/docs`, `/redoc`).
+- **⚡ Events, Jobs & Integrations**: `aether-events` (`@OnEvent`, `@MessagePattern`), `aether-jobs` (`@Interval`, `@Cron`), `aether-database` (`SqliteDatabase`), `aether-redis` (`InMemoryCacheStore`), and `aether-testing` (`TestApplication`, `TestHttpClient`, `TestWebSocketSession`).
+
+---
+
+## 🏛️ Architecture
+
+```mermaid
+flowchart TD
+    A["aether (Public Facade)"] --> B["aether-core (Modules, Lifecycle, Reflection)"]
+    A --> C["aether-di (Container, Scopes, Tokens)"]
+    B --> C
+    D["aether-http (ASGI, Pipes, Guards, WS, SSE)"] --> B
+    D --> C
+    E["aether-events / aether-jobs"] --> B
+    F["aether-database / aether-redis"] --> B
+    F --> C
+    G["aether-cli / aether-testing"] --> A
+```
 
 ---
 
@@ -80,10 +97,10 @@ class AppModule:
     """Root application module."""
 
 
-app = ASGIAdapter(Application.create(AppModule, title="Users API", version="0.1.0"))
+app = ASGIAdapter(Application.create(AppModule, title="Users API", version="0.2.0"))
 ```
 
-Run with Uvicorn:
+Run the complete CRUD + Streaming + SSE + Health example:
 
 ```bash
 uv run aether dev
@@ -95,12 +112,12 @@ uv run aether dev
 
 | Package | Distribution | Purpose |
 | :--- | :--- | :--- |
-| `packages/aether` | `aether` | Public facade & optional extras (`http`, `server`, `cli`, `testing`, `events`, `jobs`, `database`, `redis`, `all`) |
+| `packages/aether` | `aether` | Public facade & extras (`http`, `server`, `cli`, `testing`, `events`, `jobs`, `database`, `redis`, `all`) |
 | `packages/core` | `aether-core` | `@Module`, `@Global`, `DynamicModule`, `@SetMetadata`, `Reflector`, `Application`, lifecycle |
 | `packages/di` | `aether-di` | Constructor DI container, scopes, `Token`, `Provider`, cycle/captive validation |
-| `packages/http` | `aether-http` | ASGI adapter, controllers, pipes, guards, interceptors, filters, OpenAPI, WebSockets, SSE |
+| `packages/http` | `aether-http` | ASGI adapter, controllers, pipes, guards, interceptors, filters, rate limit, OpenAPI, WS, SSE |
 | `packages/config` | `aether-config` | Typed JSON `Settings` + prefixed environment overrides |
-| `packages/cli` | `aether-cli` | `new`, `g` (`resource`, `module`, `controller`, `service`, `pipe`, `gateway`, ...), `prod`, `lock`, `install`, `doctor`, `test`, `build` |
+| `packages/cli` | `aether-cli` | `new`, `g`, `inspect`, `prod`, `lock`, `install`, `doctor`, `test`, `build`, `info` |
 | `packages/testing` | `aether-testing` | `TestApplication` overrides & in-process `TestHttpClient` / `TestWebSocketSession` |
 | `packages/events` | `aether-events` | In-process `EventBus` (`@OnEvent`) and `MessageBus` (`@MessagePattern`) |
 | `packages/jobs` | `aether-jobs` | `SchedulerService` with `@Interval` and 5-field `@Cron` |
@@ -114,12 +131,14 @@ uv run aether dev
 ```bash
 aether new my-api                 # Scaffold a modular Nest-like project
 aether g resource orders          # Generate module, controller, service, DTOs & entity
+aether g pipe trim                # Generate a custom PipeTransform (also: guard, interceptor, filter, gateway)
 aether inspect routes             # Inspect compiled routes without starting providers
 aether prod --app pkg.main:app    # Generate production aether.config.json & aether.lock
 aether install --from-lock        # Install exact pinned versions from aether.lock
 aether doctor                     # Validate Python, tools, config, lock, and module graph
-aether test --coverage            # Run unittest discovery with branch coverage
+aether test --coverage            # Run unittest discovery with >= 90% branch coverage
 aether build                      # Build workspace distributions
+aether info                       # Show Aether CLI and runtime details
 ```
 
 ---
@@ -133,9 +152,11 @@ uv sync --all-packages --all-extras --group dev
 python3 scripts/check.py
 ```
 
-Run the micro-benchmark:
+Run branch coverage and benchmarks:
 
 ```bash
+uv run coverage run --branch --source=packages -m unittest discover -s tests -t .
+uv run coverage report --omit="*/tests/*,*/__pycache__/*" --fail-under=90
 python3 benchmarks/di_and_http_bench.py --smoke
 ```
 
