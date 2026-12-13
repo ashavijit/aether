@@ -3,15 +3,12 @@
 name: Publish to PyPI
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
         description: "Git tag or ref to build and publish to PyPI"
         required: false
-        default: "v0.1.0"
+        default: "main"
         type: string
 
 permissions:
