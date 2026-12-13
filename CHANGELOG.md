@@ -81,6 +81,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- feat: v0.4.0 — NestJS parity (global enhancers, MiddlewareConsumer, uploads, serializer, security, queues, transports, WS rooms, REPL) (#4) (`0785bb0`)
 - Merge pull request #3 from ashavijit/feat/v0.3-features (`b7981b5`)
 - Merge pull request #2 from ashavijit/feat/v0.2-features (`b3fe17d`)
 - Add post-merge workflow to auto-update CONTRIBUTORS.md and CHANGELOG.md (`37f80b9`)

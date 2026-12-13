@@ -4,7 +4,7 @@
 # 🌟 Aether Contributors
 
 ![Contributors](https://img.shields.io/badge/Contributors-2-blue?style=flat-square&logo=github)
-![Commits](https://img.shields.io/badge/Commits-20-brightgreen?style=flat-square&logo=git)
+![Commits](https://img.shields.io/badge/Commits-21-brightgreen?style=flat-square&logo=git)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)
 
@@ -14,8 +14,8 @@ Thank you to everyone building **Aether** — the modular, async-first, Nest-ins
 
 | Avatar | Contributor | Commits | Share | Last Active |
 | :---: | :--- | :---: | :---: | :---: |
-| 🧑‍💻 | **ashavijit** | `17` | `85.0%` | `2026-12-13` |
-| 🧑‍💻 | **Avijit Sen** | `3` | `15.0%` | `2026-12-13` |
+| 🧑‍💻 | **ashavijit** | `17` | `81.0%` | `2026-12-13` |
+| 🧑‍💻 | **Avijit Sen** | `4` | `19.0%` | `2026-12-13` |
 
 ## 📊 Contribution Breakdown
 
@@ -23,7 +23,7 @@ Thank you to everyone building **Aether** — the modular, async-first, Nest-ins
 pie showData
     title "Commits by Contributor"
     "ashavijit" : 17
-    "Avijit Sen" : 3
+    "Avijit Sen" : 4
 ```
 
 ## 📈 Activity by Repository Area
@@ -32,8 +32,8 @@ pie showData
 xychart-beta
     title "File Changes by Repository Area"
     x-axis ["Packages", "Tests", "Docs", "Examples", "Tooling & CI"]
-    y-axis "File Touches" 0 --> 173
-    bar [163, 43, 49, 35, 20]
+    y-axis "File Touches" 0 --> 199
+    bar [189, 44, 54, 35, 23]
 ```
 
 ---
