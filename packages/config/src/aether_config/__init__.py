@@ -6,7 +6,12 @@ from __future__ import annotations
 
 __version__ = "0.1.0"
 
-from aether_config.project import ProjectConfig, ServerSettings
+from aether_config.project import (
+    ProjectConfig,
+    ServerSettings,
+    load_and_verify_project,
+    verify_project_lock,
+)
 from aether_config.settings import Settings, load_settings
 
 __all__ = [
@@ -14,5 +19,7 @@ __all__ = [
     "ServerSettings",
     "Settings",
     "__version__",
+    "load_and_verify_project",
     "load_settings",
+    "verify_project_lock",
 ]

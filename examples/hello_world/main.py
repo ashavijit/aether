@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 from aether import Application, Injectable, Module
+from aether_config import load_and_verify_project
 
 
 @Injectable()
@@ -30,8 +32,12 @@ class AppModule:
 
 
 async def main() -> None:
-    """Start the example app, resolve its service, and close cleanly."""
-    app = Application.create(AppModule, title="Aether hello world")
+    """Load config + lockfile, start the app, resolve service, and close cleanly."""
+    project = load_and_verify_project(Path(__file__).with_name("aether.config.json"))
+    app = Application.create(
+        AppModule,
+        title=f"Aether hello world ({project.environment})",
+    )
     await app.start()
     try:
         greetings = await app.resolve(GreetingService)
