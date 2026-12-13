@@ -9,7 +9,7 @@ import json
 import logging
 import types
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
 from typing import Literal, Protocol, Union, get_args, get_origin, get_type_hints
 from urllib.parse import parse_qs
@@ -37,6 +37,7 @@ from aether_http.responses import (
     Response,
     StreamingResponse,
     TextResponse,
+    encode_json_bytes,
 )
 from aether_http.routing import ParameterPlan, ParameterSource, Route, Router
 from aether_http.websockets import (
@@ -73,6 +74,22 @@ class ASGIApplication(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class CompiledSyncRoute:
+    """Pre-resolved controller handler and request metadata for sync fast path."""
+
+    method: str
+    path: str
+    route: Route
+    handler: Callable[..., object]
+    status_code: int
+    json_headers: list[tuple[bytes, bytes]]
+    is_zero_arg: bool
+    needs_query: bool
+    needs_headers: bool
+    needs_body: bool
+
+
 class ASGIAdapter:
     """Serve Aether controllers and OpenAPI documentation as an ASGI app."""
 
@@ -102,6 +119,7 @@ class ASGIAdapter:
         self.redoc_url = _normalize_docs_path(redoc_url)
         self.openapi_url = _normalize_docs_path(openapi_url)
         self.max_body_bytes = max_body_bytes
+        self._compiled_sync_routes: list[CompiledSyncRoute] = []
         self.global_prefix = _normalize_global_prefix(global_prefix)
         self.version_prefix = version_prefix.strip("/")
         self.problem_details = problem_details
@@ -309,6 +327,103 @@ class ASGIAdapter:
             return err_resp.status_code, list(err_resp.headers), err_resp.body
         except Exception:
             logger.exception("Unhandled exception in sync route")
+            err_resp = JSONResponse(
+                {"detail": "Internal Server Error"}, status_code=500
+            )
+            return err_resp.status_code, list(err_resp.headers), err_resp.body
+
+    def compile_sync_routes(self) -> list[CompiledSyncRoute]:
+        """Pre-resolve singleton controllers and parameter flags for ``start_sync``."""
+        router = self._router
+        if router is None:
+            raise RuntimeError("Router not initialized; call _ensure_started() first")
+        compiled: list[CompiledSyncRoute] = []
+        for route in router.routes:
+            controller: object = self.application.container.resolve_in_module_sync(
+                route.controller, route.module
+            )
+            bound_handler: Callable[..., object] = getattr(
+                controller, route.handler_name
+            )
+            params = route.parameters
+            json_headers: list[tuple[bytes, bytes]] = [
+                (b"content-type", b"application/json; charset=utf-8"),
+                *route.response_headers,
+            ]
+            compiled.append(
+                CompiledSyncRoute(
+                    method=route.method,
+                    path=route.path,
+                    route=route,
+                    handler=bound_handler,
+                    status_code=route.metadata.status_code,
+                    json_headers=json_headers,
+                    is_zero_arg=len(params) == 0,
+                    needs_query=any(p.source is ParameterSource.QUERY for p in params),
+                    needs_headers=any(
+                        p.source is ParameterSource.HEADER for p in params
+                    ),
+                    needs_body=any(p.source is ParameterSource.BODY for p in params),
+                )
+            )
+        self._compiled_sync_routes = compiled
+        return compiled
+
+    def handle_sync_fast(
+        self,
+        route_id: int | None,
+        method: str,
+        path: str,
+        path_params: dict[str, str] | None,
+        query: bytes | None,
+        headers: list[tuple[bytes, bytes]] | None,
+        body: bytes | None,
+    ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+        """Execute a pre-compiled sync route matched by Rust ``matchit``."""
+        if route_id is None:
+            return self.handle_sync(
+                method,
+                path,
+                query_string=query or b"",
+                headers=tuple(headers) if headers else (),
+                body=body or b"",
+            )
+        compiled = self._compiled_sync_routes[route_id]
+        try:
+            if compiled.is_zero_arg:
+                result = compiled.handler()
+            else:
+                arguments = _bind_parameters_sync(
+                    compiled.route.parameters,
+                    path_params or {},
+                    query or b"",
+                    tuple(headers) if headers else (),
+                    body or b"",
+                )
+                result = compiled.handler(**arguments)
+            if isinstance(result, Response):
+                resp_headers = (
+                    list(result.headers)
+                    if not compiled.route.response_headers
+                    else [*result.headers, *compiled.route.response_headers]
+                )
+                return (
+                    result.status_code,
+                    resp_headers,
+                    b"" if method == "HEAD" else result.body,
+                )
+            if result is None:
+                status = 204 if compiled.status_code == 200 else compiled.status_code
+                return status, list(compiled.route.response_headers), b""
+            payload = (
+                b"" if method == "HEAD" else encode_json_bytes(result, compact=True)
+            )
+            return compiled.status_code, compiled.json_headers, payload
+        except HTTPException as error:
+            err_resp = self._format_http_exception(error, compiled.path)
+            return err_resp.status_code, list(err_resp.headers), err_resp.body
+        except Exception:
+            logger.exception("Unhandled exception in compiled sync route")
             err_resp = JSONResponse(
                 {"detail": "Internal Server Error"}, status_code=500
             )

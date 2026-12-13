@@ -21,6 +21,7 @@ from aether_http import (
     Param,
     Post,
     Query,
+    Response,
     StreamingResponse,
 )
 from aether_http.exceptions import HTTPException
@@ -431,6 +432,22 @@ class NativeHttpEngineE2ETests(unittest.IsolatedAsyncioTestCase):
             def crash(self) -> dict[str, str]:
                 raise RuntimeError("boom")
 
+            @Get("/empty")
+            def empty(self) -> None:
+                return None
+
+            @Get("/custom-resp")
+            def custom_resp(self) -> Response:
+                return Response(
+                    body=b"custom",
+                    status_code=201,
+                    headers=((b"content-type", b"text/plain"),),
+                )
+
+            @Get("/bad-item")
+            def bad_item(self) -> dict[str, str]:
+                raise HTTPException(400, "bad sync")
+
         @Module(controllers=[SyncController])
         class SyncModule:
             pass
@@ -519,6 +536,49 @@ class NativeHttpEngineE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(unstarted_adapter.supports_sync_fast_path)
             with self.assertRaises(RuntimeError):
                 unstarted_adapter.handle_sync("GET", "/extra/form")
+            with self.assertRaises(RuntimeError):
+                unstarted_adapter.compile_sync_routes()
+
+            # Compiled handle_sync_fast branch coverage
+            compiled = adapter.compile_sync_routes()
+            by_path = {c.path: idx for idx, c in enumerate(compiled)}
+            f_ping, _, f_ping_b = adapter.handle_sync_fast(
+                by_path["/sync/ping"], "GET", "", None, None, None, None
+            )
+            self.assertEqual(f_ping, 200)
+            self.assertIn(b"true", f_ping_b)
+            f_item, _, _ = adapter.handle_sync_fast(
+                by_path["/sync/items/{item_id}"],
+                "GET",
+                "",
+                {"item_id": "5"},
+                b"tag=hi",
+                [(b"x-req-id", b"r2")],
+                None,
+            )
+            self.assertEqual(f_item, 200)
+            f_empty, _, f_empty_b = adapter.handle_sync_fast(
+                by_path["/sync/empty"], "GET", "", None, None, None, None
+            )
+            self.assertEqual(f_empty, 204)
+            self.assertEqual(f_empty_b, b"")
+            f_resp, _, f_resp_b = adapter.handle_sync_fast(
+                by_path["/sync/custom-resp"], "GET", "", None, None, None, None
+            )
+            self.assertEqual(f_resp, 201)
+            self.assertEqual(f_resp_b, b"custom")
+            f_bad, _, _ = adapter.handle_sync_fast(
+                by_path["/sync/bad-item"], "GET", "", None, None, None, None
+            )
+            self.assertEqual(f_bad, 400)
+            f_crash, _, _ = adapter.handle_sync_fast(
+                by_path["/sync/crash"], "GET", "", None, None, None, None
+            )
+            self.assertEqual(f_crash, 500)
+            f_fallback, _, _ = adapter.handle_sync_fast(
+                None, "GET", "/sync/missing", None, None, None, None
+            )
+            self.assertEqual(f_fallback, 404)
 
             await unstarted_app.start()
             try:

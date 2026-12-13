@@ -303,6 +303,16 @@ class _NativeServerProtocol(Protocol):
     @property
     def bound_port(self) -> int: ...
 
+    def add_dynamic_route(
+        self,
+        method: str,
+        path: str,
+        route_id: int,
+        needs_query: bool = True,
+        needs_headers: bool = True,
+        needs_body: bool = True,
+    ) -> None: ...
+
     def start(
         self,
         host: str,
@@ -360,23 +370,17 @@ class RustHttpServer:
 
         if self.adapter.supports_sync_fast_path:
             adapter = self.adapter
-
-            def _sync_dispatch(
-                method: str,
-                path: str,
-                query: bytes,
-                headers: list[tuple[bytes, bytes]],
-                body: bytes,
-            ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
-                return adapter.handle_sync(
-                    method,
-                    path,
-                    query_string=query,
-                    headers=tuple(headers),
-                    body=body,
+            compiled_routes = adapter.compile_sync_routes()
+            for idx, compiled in enumerate(compiled_routes):
+                native_server.add_dynamic_route(
+                    compiled.method,
+                    compiled.path,
+                    idx,
+                    needs_query=compiled.needs_query,
+                    needs_headers=compiled.needs_headers,
+                    needs_body=compiled.needs_body,
                 )
-
-            native_server.start_sync(self.host, self.port, _sync_dispatch)
+            native_server.start_sync(self.host, self.port, adapter.handle_sync_fast)
             self._native = native_server
             return
 

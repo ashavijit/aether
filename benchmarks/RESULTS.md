@@ -28,14 +28,14 @@ Measured in-process via [`framework_comparison.py`](framework_comparison.py) (`3
 
 ## Live TCP HTTP/1.1 Keep-Alive: Pure Python vs Rust (`aether-native`)
 
-Measured over real loopback TCP sockets via [`rust_vs_python_bench.py`](rust_vs_python_bench.py) (`3,000` sequential keep-alive requests + `16` concurrent clients × `100` requests, with `TCP_NODELAY`, zero-copy `PyBytes` headers, in-server `matchit` routing, and zero-`asyncio` `start_sync`):
+Measured over real loopback TCP sockets via [`rust_vs_python_bench.py`](rust_vs_python_bench.py) (`3,000` sequential keep-alive requests + `16` concurrent clients × `100` requests, with `TCP_NODELAY`, zero-alloc static route lookup, in-server `matchit` route-ID matching, batched single-thread GIL worker `start_sync`, and compiled `handle_sync_fast`):
 
 | Engine | Simple GET (1-conn) | JSON POST (1-conn) | 16-Client Conc GET |
 |---|---:|---:|---:|
-| **Aether Python (`AetherHttpServer`)** | 11,694 req/s (p50 75.7µs, p99 197.2µs) | 10,780 req/s (p50 84.6µs, p99 191.3µs) | 35,126 req/s |
-| **Aether Rust Bridge (`async def`)** | 8,791 req/s (p50 95.3µs, p99 322.2µs) | 9,232 req/s (p50 104.3µs, p99 188.1µs) | 19,870 req/s |
-| **Aether Rust Sync (Zero-`asyncio`)** | **14,620 req/s** (p50 66.1µs, p99 109.3µs) | **11,957 req/s** (p50 75.1µs, p99 219.3µs) | 25,361 req/s |
-| **Aether Rust Edge (Zero-GIL Static)** | **22,077 req/s** (p50 43.3µs, p99 79.5µs) | n/a | **81,074 req/s** |
+| **Aether Python (`AetherHttpServer`)** | 13,337 req/s (p50 70.2µs, p99 148.9µs) | 12,335 req/s (p50 78.0µs, p99 130.4µs) | 36,816 req/s |
+| **Aether Rust Bridge (`async def`)** | 8,260 req/s (p50 98.7µs, p99 375.3µs) | 8,801 req/s (p50 108.4µs, p99 190.7µs) | 20,193 req/s |
+| **Aether Rust Sync (Zero-`asyncio`)** | **14,799 req/s** (p50 **64.8µs**, p99 **112.6µs**) | **13,119 req/s** (p50 **73.3µs**, p99 133.5µs) | **48,536 req/s** |
+| **Aether Rust Edge (Zero-GIL Static)** | **22,536 req/s** (p50 **43.0µs**, p99 **68.4µs**) | n/a | 45,232 req/s |
 
-- **Dynamic Route Lookup (`/bench/items/42`):** Python Segment-Trie `1,446,294 lookups/s` vs Rust `matchit` **`5,354,991 lookups/s`** (**3.7x faster**).
-- **Engineering Insight:** Removing `asyncio` on sync `def` routes (`start_sync` + `handle_sync` + `resolve_in_module_sync`) boosts single-connection GET throughput by **66%** (`14,620` vs `8,791 req/s`) and beats pure-Python `AetherHttpServer` (`11,694 req/s`) as well as JSON POST (`11,957` vs `10,780 req/s`), while zero-GIL Rust edge routes hit **`81,074 req/s`**.
+- **Dynamic Route Lookup (`/bench/items/42`):** Python Segment-Trie `1,411,848 lookups/s` vs Rust `matchit` **`4,949,678 lookups/s`** (**3.5x faster**).
+- **Engineering Insight:** Replacing `spawn_blocking` per-request GIL contention with a batched dedicated GIL worker, pre-compiled `CompiledSyncRoute` handlers (`handle_sync_fast` + `encode_json_bytes`), and Rust `matchit` route-ID dispatch boosts `Aether Rust Sync` concurrency from `25,361` to **`48,536 req/s`** (**+91%**, beating Pure Python `36,816 req/s` by **32%**) while keeping 1-conn GET at **`14,799 req/s`** and JSON POST at **`13,119 req/s`**.
