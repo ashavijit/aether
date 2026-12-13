@@ -4,7 +4,7 @@
 # 🌟 Aether Contributors
 
 ![Contributors](https://img.shields.io/badge/Contributors-2-blue?style=flat-square&logo=github)
-![Commits](https://img.shields.io/badge/Commits-11-brightgreen?style=flat-square&logo=git)
+![Commits](https://img.shields.io/badge/Commits-15-brightgreen?style=flat-square&logo=git)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)
 
@@ -14,16 +14,16 @@ Thank you to everyone building **Aether** — the modular, async-first, Nest-ins
 
 | Avatar | Contributor | Commits | Share | Last Active |
 | :---: | :--- | :---: | :---: | :---: |
-| 🧑‍💻 | **ashavijit** | `10` | `90.9%` | `2026-12-13` |
-| 🧑‍💻 | **Avijit Sen** | `1` | `9.1%` | `2026-12-13` |
+| 🧑‍💻 | **ashavijit** | `13` | `86.7%` | `2026-12-13` |
+| 🧑‍💻 | **Avijit Sen** | `2` | `13.3%` | `2026-12-13` |
 
 ## 📊 Contribution Breakdown
 
 ```mermaid
 pie showData
     title "Commits by Contributor"
-    "ashavijit" : 10
-    "Avijit Sen" : 1
+    "ashavijit" : 13
+    "Avijit Sen" : 2
 ```
 
 ## 📈 Activity by Repository Area
@@ -32,8 +32,8 @@ pie showData
 xychart-beta
     title "File Changes by Repository Area"
     x-axis ["Packages", "Tests", "Docs", "Examples", "Tooling & CI"]
-    y-axis "File Touches" 0 --> 137
-    bar [127, 37, 37, 32, 18]
+    y-axis "File Touches" 0 --> 159
+    bar [149, 42, 41, 35, 20]
 ```
 
 ---
