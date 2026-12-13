@@ -110,6 +110,7 @@ def build_module_graph(root_module: type) -> ModuleGraph:
             imports=tuple(
                 item.module if isinstance(item, DynamicModule) else item
                 for item in effective_metadata[module_class].imports
+                if not isinstance(item, ForwardRef)
             ),
             providers=(
                 *effective_metadata[module_class].providers,

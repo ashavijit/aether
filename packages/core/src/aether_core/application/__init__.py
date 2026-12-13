@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import TypeVar, cast
+from typing import TypeVar, overload
 
-from aether_di import Container, Provider
+from aether_di import Container, Provider, Token
 
 from aether_core.exceptions import ApplicationStateError
 from aether_core.lifecycle import LifecycleEntry, LifecycleManager
@@ -128,7 +128,19 @@ class Application:
             await self._rollback_startup(error)
             raise
 
-    async def resolve(self, token: object) -> T:
+    @overload
+    async def resolve(self, token: type[T]) -> T:
+        """Resolve a class provider while the application is running."""
+
+    @overload
+    async def resolve(self, token: Token[T]) -> T:
+        """Resolve a typed ``Token`` provider while the application is running."""
+
+    @overload
+    async def resolve(self, token: object) -> object:
+        """Resolve an arbitrary provider token while the application is running."""
+
+    async def resolve(self, token: object) -> object:
         """Resolve a provider by token while the application is running.
 
         Args:
@@ -144,7 +156,7 @@ class Application:
             raise ApplicationStateError(
                 "Application providers can only be resolved while it is running"
             )
-        return cast(T, await self.container.resolve(token))
+        return await self.container.resolve(token)
 
     async def close(self) -> None:
         """Run shutdown hooks and dispose resources; repeated calls are safe."""

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 T = TypeVar("T", bound=type)
-Handler = Callable[..., object]
+HandlerT = TypeVar("HandlerT", bound=Callable[..., object])
 
 _WS_GATEWAY_ATTR = "__aether_ws_gateway__"
 _WS_EVENT_ATTR = "__aether_ws_event__"
@@ -57,7 +57,7 @@ def WebSocketGateway(path: str = "/ws") -> Callable[[T], T]:
     return decorate
 
 
-def SubscribeMessage(event: str) -> Callable[[Handler], Handler]:
+def SubscribeMessage(event: str) -> Callable[[HandlerT], HandlerT]:
     """Bind a gateway method to an incoming JSON ``event`` name.
 
     Args:
@@ -67,7 +67,7 @@ def SubscribeMessage(event: str) -> Callable[[Handler], Handler]:
         Method decorator attaching the subscribed event name.
     """
 
-    def decorate(handler: Handler) -> Handler:
+    def decorate(handler: HandlerT) -> HandlerT:
         setattr(handler, _WS_EVENT_ATTR, event)
         return handler
 

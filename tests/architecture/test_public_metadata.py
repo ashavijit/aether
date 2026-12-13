@@ -132,20 +132,23 @@ class PublicMetadataTests(unittest.TestCase):
     def test_language_server_paths_cover_each_src_distribution(self) -> None:
         config = tomllib.loads((ROOT / "pyproject.toml").read_text())
         source_paths = {
-            f"packages/{directory}/src"
-            for directory in (
-                "aether",
-                "core",
-                "di",
-                "http",
-                "config",
-                "cli",
-                "testing",
-                "events",
-                "jobs",
-                "integrations/database",
-                "integrations/redis",
-            )
+            *(
+                f"packages/{directory}/src"
+                for directory in (
+                    "aether",
+                    "core",
+                    "di",
+                    "http",
+                    "config",
+                    "cli",
+                    "testing",
+                    "events",
+                    "jobs",
+                    "integrations/database",
+                    "integrations/redis",
+                )
+            ),
+            "packages/native/python",
         }
         pyright_paths = set(config["tool"]["pyright"]["extraPaths"])
         mypy_paths = set(config["tool"]["mypy"]["mypy_path"])
