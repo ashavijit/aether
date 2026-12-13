@@ -293,3 +293,22 @@ class HttpE2ETests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(audit.status_code, 200)
             self.assertIn("POST /users", audit.json()["events"])  # type: ignore[index]
+
+            health = await client.get("/health")
+            self.assertEqual(health.status_code, 200)
+            self.assertEqual(
+                health.json(),
+                {"status": "ok", "details": {"users_api": {"status": "up"}}},
+            )
+            self.assertIn("x-request-id", health.headers)
+
+            listed = await client.get("/users")
+            self.assertEqual(listed.headers["x-aether-api"], "0.2.0")
+
+            exported = await client.get("/users/export")
+            self.assertEqual(exported.status_code, 200)
+            self.assertIn(b'"Linus"', exported.body)
+
+            streamed = await client.get("/users/stream")
+            self.assertEqual(streamed.status_code, 200)
+            self.assertIn("event: users.count", streamed.text)
