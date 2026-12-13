@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from aether import Inject, Injectable, Scope
@@ -14,6 +16,7 @@ from aether_http import (
     Controller,
     Delete,
     Get,
+    HealthCheckService,
     HttpCode,
     Param,
     Patch,
@@ -21,6 +24,11 @@ from aether_http import (
     Put,
     Query,
     Request,
+    Response,
+    ResponseHeader,
+    ServerSentEvent,
+    SSEResponse,
+    StreamingResponse,
     UseFilters,
     UseGuards,
     UseInterceptors,
@@ -51,6 +59,7 @@ class UsersController:
         self._users = users
 
     @Get("/")
+    @ResponseHeader("X-Aether-API", "0.2.0")
     async def list_users(
         self,
         search: Annotated[str | None, Query()] = None,
@@ -65,6 +74,34 @@ class UsersController:
             for user in users
             if term in user.name.lower() or term in user.email.lower()
         ]
+
+    @Get("/export")
+    async def export_users(self) -> StreamingResponse:
+        """Stream all users as NDJSON chunks."""
+        users = await self._users.list_users()
+
+        async def _chunks() -> AsyncIterator[bytes]:
+            for user in users:
+                line = json.dumps(
+                    {"id": user.id, "name": user.name, "email": user.email}
+                )
+                yield f"{line}\n".encode()
+
+        return StreamingResponse(_chunks(), media_type="application/x-ndjson")
+
+    @Get("/stream")
+    async def stream_summary(self) -> StreamingResponse:
+        """Emit a Server-Sent Event with the current user count."""
+        users = await self._users.list_users()
+
+        async def _events() -> AsyncIterator[ServerSentEvent]:
+            yield ServerSentEvent(
+                data=json.dumps({"count": len(users)}),
+                event="users.count",
+                id="1",
+            )
+
+        return SSEResponse(_events())
 
     @Get("/{user_id}")
     @ApiResponse(404, description="User not found")
@@ -130,3 +167,20 @@ class AuditController:
             "request_path": self._context.request_path,
             "events": list(self._audit.events),
         }
+
+
+@Controller("/health", tags=["health"])
+class HealthController:
+    """Expose readiness health checks for the modular API."""
+
+    @Get("/")
+    async def check(self) -> Response:
+        """Return HTTP 200 when in-memory services are healthy."""
+
+        class _ApiIndicator:
+            name = "users_api"
+
+            def check(self) -> dict[str, object]:
+                return {"status": "up"}
+
+        return await HealthCheckService([_ApiIndicator()]).check()

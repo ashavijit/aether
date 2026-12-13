@@ -15,6 +15,7 @@ from examples.modular_api.common.pipeline import (
 from examples.modular_api.persistence.persistence_module import PersistenceModule
 from examples.modular_api.users.users_controller import (
     AuditController,
+    HealthController,
     UsersController,
 )
 from examples.modular_api.users.users_service import UsersService
@@ -22,7 +23,7 @@ from examples.modular_api.users.users_service import UsersService
 
 @Module(
     imports=[PersistenceModule],
-    controllers=[UsersController, AuditController],
+    controllers=[UsersController, AuditController, HealthController],
     providers=[
         UsersService,
         AdminGuard,

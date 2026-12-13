@@ -7,16 +7,20 @@ from __future__ import annotations
 __version__ = "0.1.0"
 
 from aether_jobs.scheduler import (
+    Cron,
     Interval,
     ScheduledJob,
     ScheduleModule,
     SchedulerService,
+    next_cron_delay,
 )
 
 __all__ = [
     "__version__",
+    "Cron",
     "Interval",
     "ScheduleModule",
     "ScheduledJob",
     "SchedulerService",
+    "next_cron_delay",
 ]

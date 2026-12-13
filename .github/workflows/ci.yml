@@ -30,8 +30,10 @@ jobs:
       - name: Type-check with mypy
         run: uv run mypy
 
-      - name: Run unit, architecture, and E2E tests
-        run: uv run python -m unittest discover -s tests -t . -v
+      - name: Run unit, architecture, and E2E tests with >= 90% branch coverage
+        run: |
+          uv run coverage run --branch --source=packages -m unittest discover -s tests -t . -v
+          uv run coverage report --omit="*/tests/*,*/__pycache__/*" --fail-under=90
 
       - name: Smoke-test benchmark
         run: uv run python benchmarks/di_and_http_bench.py --smoke

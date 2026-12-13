@@ -15,11 +15,15 @@ from aether_cli.commands import (
     generate_component,
     lock_path,
     new_project,
+    run_build,
     run_config_check,
+    run_doctor,
+    run_info,
     run_inspect,
     run_install,
     run_prod,
     run_server,
+    run_test,
     validate_config,
     write_lock,
 )
@@ -46,6 +50,13 @@ def make_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("config-check", help="validate project configuration")
+    commands.add_parser("info", help="show Aether CLI and runtime information")
+    commands.add_parser("doctor", help="diagnose environment, config, lock, and graph")
+    commands.add_parser("build", help="validate config and build distributions")
+    test_parser = commands.add_parser("test", help="run project unit and E2E tests")
+    test_parser.add_argument("-s", "--start-dir", default="tests")
+    test_parser.add_argument("--coverage", action="store_true")
+    test_parser.add_argument("--fail-under", type=int, default=90)
     commands.add_parser("lock", help="write aether.lock from the resolved uv.lock")
     install_parser = commands.add_parser(
         "install", help="install exact locked dependencies"
@@ -83,7 +94,19 @@ def dispatch(arguments: argparse.Namespace) -> int:
     """Execute the parsed CLI command and return its exit code."""
     if arguments.command == "new":
         return new_project(arguments.name)
+    if arguments.command == "info":
+        return run_info()
     config_path = Path(arguments.config)
+    if arguments.command == "doctor":
+        return run_doctor(config_path)
+    if arguments.command == "build":
+        return run_build(config_path)
+    if arguments.command == "test":
+        return run_test(
+            test_dir=arguments.start_dir,
+            with_coverage=arguments.coverage,
+            fail_under=arguments.fail_under,
+        )
     if arguments.command in {"generate", "g"}:
         return generate_component(
             arguments.kind, arguments.name, config_path=config_path

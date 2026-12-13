@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from aether_cli import main
 from aether_testing import ASGIApp, TestHttpClient
@@ -95,3 +96,16 @@ class CLIE2ETests(unittest.IsolatedAsyncioTestCase):
         config_path = Path("examples/modular_api/aether.config.json")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(["--config", str(config_path), "config-check"]), 0)
+            self.assertEqual(main(["--config", str(config_path), "doctor"]), 0)
+
+        with patch(
+            "aether_cli.commands.build.shutil.which", return_value="/usr/bin/uv"
+        ):
+            with patch("aether_cli.commands.build.subprocess.run") as run_build:
+                run_build.return_value.returncode = 0
+                self.assertEqual(main(["--config", str(config_path), "build"]), 0)
+
+        with patch("aether_cli.commands.test.subprocess.run") as run_test:
+            run_test.return_value.returncode = 0
+            self.assertEqual(main(["test"]), 0)
+            self.assertEqual(main(["test", "--coverage"]), 0)

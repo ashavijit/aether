@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import types
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, is_dataclass
 from enum import Enum
-from typing import Literal, Protocol, get_type_hints
+from typing import Literal, Protocol, Union, get_args, get_origin, get_type_hints
 
 from aether_core import Application, ApplicationState
 from aether_di import ProviderNotFoundError
@@ -23,7 +24,12 @@ from aether_http.openapi import (
 )
 from aether_http.pipes import ArgumentMetadata, ValidationPipe
 from aether_http.requests import Request
-from aether_http.responses import JSONResponse, Response, TextResponse
+from aether_http.responses import (
+    JSONResponse,
+    Response,
+    StreamingResponse,
+    TextResponse,
+)
 from aether_http.routing import ParameterPlan, ParameterSource, Route, Router
 from aether_http.websockets import (
     WebSocketRoute,
@@ -168,7 +174,9 @@ class ASGIAdapter:
                 body=await _read_body(receive, max_bytes=self.max_body_bytes),
             )
             async with self.application.container.request_context():
-                response = await self._dispatch_with_middleware(request)
+                response = await _dispatch_response(
+                    self._dispatch_with_middleware, request
+                )
         except HTTPException as error:
             response = JSONResponse(
                 {"detail": error.detail}, status_code=error.status_code
@@ -179,7 +187,10 @@ class ASGIAdapter:
                 {"detail": "Internal Server Error"}, status_code=500
             )
         method = str(scope.get("method", "GET")).upper()
-        await _send_response(send, response, method=method)
+        if isinstance(response, StreamingResponse):
+            await _send_streaming_response(send, response, method=method)
+        else:
+            await _send_response(send, response, method=method)
 
     async def _ensure_started(self) -> None:
         async with self._startup_lock:
@@ -225,7 +236,9 @@ class ASGIAdapter:
                     await self.application.close()
                 raise
 
-    async def _dispatch_with_middleware(self, request: Request) -> Response:
+    async def _dispatch_with_middleware(
+        self, request: Request
+    ) -> Response | StreamingResponse:
         async def dispatch(index: int) -> object:
             if index == len(self._middlewares):
                 return await self._dispatch(request)
@@ -248,6 +261,8 @@ class ASGIAdapter:
             result = await dispatch(0)
         except Exception as error:
             return await self._handle_exception(error, request)
+        if isinstance(result, StreamingResponse):
+            return result
         return _to_response(result)
 
     async def _dispatch(self, request: Request) -> object:
@@ -322,7 +337,7 @@ class ASGIAdapter:
         route: Route,
         path_params: dict[str, str],
         request: Request,
-    ) -> Response:
+    ) -> Response | StreamingResponse:
         context = ExecutionContext(
             controller_class=route.controller,
             handler=route.handler_function,
@@ -398,7 +413,23 @@ class ASGIAdapter:
                 next_handler = intercepted
 
             result = await next_handler()
-            return _to_response(result, route.metadata.status_code)
+            if isinstance(result, StreamingResponse):
+                if route.response_headers:
+                    return StreamingResponse(
+                        content=result.content,
+                        status_code=result.status_code,
+                        media_type=result.media_type,
+                        headers=(*result.headers, *route.response_headers),
+                    )
+                return result
+            response = _to_response(result, route.metadata.status_code)
+            if route.response_headers:
+                return Response(
+                    body=response.body,
+                    status_code=response.status_code,
+                    headers=(*response.headers, *route.response_headers),
+                )
+            return response
         except Exception as error:
             return await self._handle_exception(error, request, route)
 
@@ -450,9 +481,15 @@ async def _bind_parameters(
         if plan.source is ParameterSource.PATH:
             value: object = path_params.get(plan.source_name)
         elif plan.source is ParameterSource.QUERY:
-            value = request.query_params.get(plan.source_name)
+            if _is_list_annotation(plan.annotation):
+                raw_list = request.query_list.get(plan.source_name)
+                value = raw_list if raw_list is not None else None
+            else:
+                value = request.query_params.get(plan.source_name)
         elif plan.source is ParameterSource.HEADER:
             value = request.headers.get(plan.source_name)
+        elif plan.source is ParameterSource.COOKIE:
+            value = request.cookies.get(plan.source_name)
         elif plan.source is ParameterSource.BODY:
             value = await request.json()
         else:
@@ -486,6 +523,19 @@ async def _bind_parameters(
             continue
         arguments[plan.name] = default_pipe.transform(value, arg_meta)
     return arguments
+
+
+def _is_list_annotation(annotation: object) -> bool:
+    origin = get_origin(annotation)
+    if origin is list:
+        return True
+    if origin in (Union, types.UnionType):
+        return any(
+            get_origin(arg) is list
+            for arg in get_args(annotation)
+            if arg is not type(None)
+        )
+    return False
 
 
 def _expects_execution_context(callable_obj: Callable[..., object]) -> bool:
@@ -542,6 +592,38 @@ async def _read_body(
         if not message.get("more_body", False):
             break
     return bytes(chunks)
+
+
+async def _dispatch_response(
+    dispatcher: Callable[[Request], Awaitable[Response | StreamingResponse]],
+    request: Request,
+) -> Response | StreamingResponse:
+    return await dispatcher(request)
+
+
+async def _send_streaming_response(
+    send: ASGISend,
+    response: StreamingResponse,
+    *,
+    method: str,
+) -> None:
+    headers = list(response.headers)
+    if not any(name.lower() == b"content-type" for name, _ in headers):
+        headers.append((b"content-type", response.media_type.encode("latin-1")))
+    await send(
+        {
+            "type": "http.response.start",
+            "status": response.status_code,
+            "headers": headers,
+        }
+    )
+    if method == "HEAD":
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+        return
+    async for chunk in response.content:
+        if chunk:
+            await send({"type": "http.response.body", "body": chunk, "more_body": True})
+    await send({"type": "http.response.body", "body": b"", "more_body": False})
 
 
 async def _send_response(

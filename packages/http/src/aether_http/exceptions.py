@@ -65,6 +65,22 @@ class RequestValidationError(HTTPException):
         super().__init__(422, detail)
 
 
+class RequestTimeoutException(HTTPException):
+    """HTTP 408 Request Timeout exception."""
+
+    def __init__(self, detail: str = "Request Timeout") -> None:
+        """Create an HTTP 408 error."""
+        super().__init__(408, detail)
+
+
+class TooManyRequestsException(HTTPException):
+    """HTTP 429 Too Many Requests exception."""
+
+    def __init__(self, detail: str = "Too Many Requests") -> None:
+        """Create an HTTP 429 error."""
+        super().__init__(429, detail)
+
+
 class InternalServerErrorException(HTTPException):
     """HTTP 500 Internal Server Error exception."""
 
@@ -80,6 +96,8 @@ __all__ = [
     "HTTPException",
     "InternalServerErrorException",
     "NotFoundException",
+    "RequestTimeoutException",
     "RequestValidationError",
+    "TooManyRequestsException",
     "UnauthorizedException",
 ]
