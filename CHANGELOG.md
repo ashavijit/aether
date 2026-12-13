@@ -83,6 +83,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- build: use aether-framework prefix for PyPI distributions (`b333efe`)
 - build: rename PyPI distributions to aether-py* (`65eeb1b`)
 - ci: add PyPI publish workflow (`7cd3a19`)
 - docs(agents): add Pyright/Pylance, Rust split, and config/lock rules (`db79f88`)
