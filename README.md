@@ -1,5 +1,5 @@
 <!-- Copyright (c) 2026 Aether contributors. -->
-<!-- Version: 0.1.0 -->
+<!-- Version: 0.1.1 -->
 
 <div align="center">
 
@@ -15,6 +15,7 @@
 [![Coverage](https://img.shields.io/badge/Branch%20Coverage-90%25%2B-18181B?style=flat-square)](#development)
 [![Code style: Ruff](https://img.shields.io/badge/Style-Ruff%20%2B%20mypy%20strict-18181B?style=flat-square&logo=ruff&logoColor=white)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-18181B?style=flat-square)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/aether-framework?style=flat-square&color=18181B)](https://pypi.org/project/aether-framework/)
 
 [Public API](docs/reference/public-api.md) · [Core & DI](docs/guides/core.md) · [HTTP & OpenAPI](docs/guides/http.md) · [Ecosystem](docs/guides/ecosystem.md) · [CLI & Config](docs/guides/configuration-and-cli.md)
 
@@ -52,6 +53,14 @@ flowchart TD
 ---
 
 ## 🚀 Quick Start
+
+Install the single consolidated package from PyPI:
+
+```bash
+pip install aether-framework
+# Optional ASGI server extra (includes uvicorn):
+pip install "aether-framework[server]"
+```
 
 ```python
 from typing import Annotated
@@ -108,21 +117,23 @@ uv run aether dev
 
 ---
 
-## 📦 Workspace Packages
+## 📦 Package Modules
 
-| Package | Distribution | Purpose |
+Aether is published to PyPI as a **single package: [`aether-framework`](https://pypi.org/project/aether-framework/)**, which bundles all 11 Python modules below (plus the `aether` CLI).
+
+| Source | Import Module | Purpose |
 | :--- | :--- | :--- |
-| `packages/aether` | `aether` | Public facade & extras (`http`, `server`, `cli`, `testing`, `events`, `jobs`, `database`, `redis`, `all`) |
-| `packages/core` | `aether-core` | `@Module`, `@Global`, `DynamicModule`, `@SetMetadata`, `Reflector`, `Application`, lifecycle |
-| `packages/di` | `aether-di` | Constructor DI container, scopes, `Token`, `Provider`, cycle/captive validation |
-| `packages/http` | `aether-http` | ASGI adapter, controllers, pipes, guards, interceptors, filters, rate limit, OpenAPI, WS, SSE |
-| `packages/config` | `aether-config` | Typed JSON `Settings` + prefixed environment overrides |
-| `packages/cli` | `aether-cli` | `new`, `g`, `inspect`, `prod`, `lock`, `install`, `doctor`, `test`, `build`, `info` |
-| `packages/testing` | `aether-testing` | `TestApplication` overrides & in-process `TestHttpClient` / `TestWebSocketSession` |
-| `packages/events` | `aether-events` | In-process `EventBus` (`@OnEvent`) and `MessageBus` (`@MessagePattern`) |
-| `packages/jobs` | `aether-jobs` | `SchedulerService` with `@Interval` and 5-field `@Cron` |
-| `packages/integrations/database` | `aether-database` | `DatabaseAdapter` contract and async `SqliteDatabase` |
-| `packages/integrations/redis` | `aether-redis` | `CacheStore` contract and `InMemoryCacheStore` with TTL |
+| `packages/aether` | `aether` | Public facade |
+| `packages/core` | `aether_core` | `@Module`, `@Global`, `DynamicModule`, `@SetMetadata`, `Reflector`, `Application`, lifecycle |
+| `packages/di` | `aether_di` | Constructor DI container, scopes, `Token`, `Provider`, cycle/captive validation |
+| `packages/http` | `aether_http` | ASGI adapter, controllers, pipes, guards, interceptors, filters, rate limit, OpenAPI, WS, SSE |
+| `packages/config` | `aether_config` | Typed JSON `Settings` + prefixed environment overrides |
+| `packages/cli` | `aether_cli` | `new`, `g`, `inspect`, `prod`, `lock`, `install`, `doctor`, `test`, `build`, `info` |
+| `packages/testing` | `aether_testing` | `TestApplication` overrides & in-process `TestHttpClient` / `TestWebSocketSession` |
+| `packages/events` | `aether_events` | In-process `EventBus` (`@OnEvent`) and `MessageBus` (`@MessagePattern`) |
+| `packages/jobs` | `aether_jobs` | `SchedulerService` with `@Interval` and 5-field `@Cron` |
+| `packages/integrations/database` | `aether_database` | `DatabaseAdapter` contract and async `SqliteDatabase` |
+| `packages/integrations/redis` | `aether_redis` | `CacheStore` contract and `InMemoryCacheStore` with TTL |
 
 ---
 
