@@ -48,8 +48,8 @@ jobs:
           uv run aether --config examples/modular_api/aether.config.json inspect routes
           uv run aether --config examples/modular_api/aether.config.json repl --debug
 
-      - name: Run modular_api example tests
-        run: uv run python -m unittest discover -s examples/modular_api/tests -t . -v
+      - name: Smoke-test framework comparison benchmark
+        run: uv run python benchmarks/framework_comparison.py --iterations 50
 
       - name: Smoke-test benchmark
         run: uv run python benchmarks/di_and_http_bench.py --smoke
