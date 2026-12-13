@@ -83,6 +83,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- docs: update README for single aether-framework PyPI package (`6f6d3a8`)
 - build: publish consolidated aether-framework 0.1.1 package (`31b3634`)
 - build: add lockstep version bump/check script (`37d9b03`)
 - ci: use gh-action-pypi-publish with skip-existing (`6dd5927`)
