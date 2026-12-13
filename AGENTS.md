@@ -22,6 +22,9 @@ If these documents conflict, preserve the narrower initial scope and dependency 
 - Add a concise docstring to every public class and callable so IDE hover help describes purpose, arguments/behavior, and lifecycle where relevant.
 - Add copyright and `Version: 0.1.0` headers to repository files, including `py.typed`. Define each distribution's installable version in its `__version__` and read it dynamically in `pyproject.toml`; update file headers and changelog entries during releases.
 - Keep decorators declarative. They may attach metadata; they must not instantiate services, perform I/O, or start runtimes.
+- Keep decorators and resolvers IDE/Pylance-friendly: bind `TypeVar`s (`Decorated`, `HandlerT`) rather than returning union types (`T | Handler`), provide `@overload`s on polymorphic resolvers (`resolve`), put `...` bodies on `Protocol` methods, and ship `.pyi` stubs for native extensions.
+- Ensure every Aether backend app/example includes validated `aether.config.json` and `aether.lock` manifests and loads/verifies them at runtime.
+- Keep Rust native modules small, focused, and split by responsibility (`router`, `response`, `worker`, `server`, `lib`).
 - Enforce module imports and exports. Never make private providers visible through an implicit global container.
 - Preserve dependency direction: core and DI must not depend on HTTP; integrations must use public extension interfaces; optional features must remain optional.
 - Keep reflection and annotation compilation at metadata/bootstrap time, not in the per-request hot path. Never use `eval` to resolve annotations.
@@ -35,7 +38,7 @@ If these documents conflict, preserve the narrower initial scope and dependency 
 2. Inspect relevant files and existing behavior before editing.
 3. If the task requires a public API or architecture decision not settled by the docs, document the decision and its rationale before relying on it. Choose the smallest consistent behavior when the choice is routine and reversible.
 4. Implement the smallest complete change. Update focused tests and documentation for behavior changes.
-5. Run relevant checks when the user asks for verification or the task requires it. Do not claim checks were run if they were not.
+5. Run relevant checks (`ruff`, `mypy --strict`, `pyright` / Pylance parity, `scripts/check.py`, `unittest` with branch coverage >= 90%, and `cargo fmt`/`cargo clippy` when Rust changes) when the user asks for verification or the task requires it. Do not claim checks were run if they were not.
 6. Review the diff for unrelated edits, dependency-boundary violations, unclear naming, and stale examples before reporting completion.
 
 ## Scope and safety
