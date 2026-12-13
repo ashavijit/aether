@@ -22,6 +22,8 @@ from aether_http import (
     CORSMiddleware,
     ExecutionContext,
     Get,
+    HealthCheckService,
+    NotFoundException,
     Param,
     ParseIntPipe,
     Post,
@@ -169,6 +171,21 @@ class _SecurityController:
     ) -> dict[str, object]:
         return payload
 
+    @Get("/missing")
+    async def missing(self) -> dict[str, str]:
+        raise NotFoundException("Item missing")
+
+    @Get("/health")
+    async def health(self) -> Response:
+        class _OkIndicator:
+            name = "db"
+
+            async def check(self) -> dict[str, object]:
+                return {"status": "up"}
+
+        service = HealthCheckService([_OkIndicator()])
+        return await service.check()
+
 
 @Module(controllers=[_SecurityController])
 class _SecurityModule:
@@ -262,3 +279,20 @@ class EcosystemE2ETests(unittest.IsolatedAsyncioTestCase):
                 body=b'{"data": "' + b"x" * 64 + b'"}',
             )
             self.assertEqual(too_big.status_code, 413)
+
+    async def test_global_prefix_health_check_and_typed_exceptions(self) -> None:
+        """Verify set_global_prefix, HealthCheckService, and NotFoundException."""
+        async with TestApplication(_SecurityModule) as test_app:
+            adapter = ASGIAdapter(test_app.application).set_global_prefix("/api/v1")
+            client = TestHttpClient(adapter)
+
+            health = await client.get("/api/v1/security/health")
+            self.assertEqual(health.status_code, 200)
+            self.assertEqual(
+                health.json(),
+                {"status": "ok", "details": {"db": {"status": "up"}}},
+            )
+
+            missing = await client.get("/api/v1/security/missing")
+            self.assertEqual(missing.status_code, 404)
+            self.assertEqual(missing.json(), {"detail": "Item missing"})

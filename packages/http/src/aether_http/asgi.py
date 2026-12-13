@@ -67,6 +67,7 @@ class ASGIAdapter:
         redoc_url: str | None = "/redoc",
         openapi_url: str | None = "/openapi.json",
         max_body_bytes: int = 10 * 1024 * 1024,
+        global_prefix: str = "",
     ) -> None:
         """Wrap an application and configure API and interactive docs URLs."""
         if (docs_url or redoc_url) and not openapi_url:
@@ -79,6 +80,7 @@ class ASGIAdapter:
         self.redoc_url = _normalize_docs_path(redoc_url)
         self.openapi_url = _normalize_docs_path(openapi_url)
         self.max_body_bytes = max_body_bytes
+        self.global_prefix = _normalize_global_prefix(global_prefix)
         self._openapi_config = OpenAPIConfig(
             title=self.title,
             version=self.version,
@@ -93,6 +95,11 @@ class ASGIAdapter:
     def use(self, middleware: type | object) -> ASGIAdapter:
         """Register HTTP middleware in request order and return this adapter."""
         self._middlewares.append(middleware)
+        return self
+
+    def set_global_prefix(self, prefix: str) -> ASGIAdapter:
+        """Set a global URL prefix (for example ``'/api/v1'``) for all routes."""
+        self.global_prefix = _normalize_global_prefix(prefix)
         return self
 
     async def __call__(
@@ -186,7 +193,9 @@ class ASGIAdapter:
                     "ASGI adapter requires an unstarted or running application"
                 )
             try:
-                router = Router.from_application(self.application)
+                router = Router.from_application(
+                    self.application, prefix=self.global_prefix
+                )
                 reserved_paths = {
                     path
                     for path in (self.docs_url, self.redoc_url, self.openapi_url)
@@ -508,6 +517,11 @@ def _to_response(value: object, default_status: int = 200) -> Response:
     if isinstance(value, Enum):
         value = value.value
     return JSONResponse(value, status_code=default_status)
+
+
+def _normalize_global_prefix(prefix: str) -> str:
+    stripped = prefix.strip("/")
+    return f"/{stripped}" if stripped else ""
 
 
 async def _read_body(
