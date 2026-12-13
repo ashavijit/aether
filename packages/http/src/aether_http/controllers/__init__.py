@@ -331,18 +331,18 @@ def ApiBearerAuth(name: str = "BearerAuth") -> Callable[[Decorated], Decorated]:
     return decorate
 
 
-def UseGuards(*guards: type) -> Callable[[Decorated], Decorated]:
-    """Apply guard classes to a controller or route method."""
+def UseGuards(*guards: type | object) -> Callable[[Decorated], Decorated]:
+    """Apply guard classes or instances to a controller or route method."""
     return _append_metadata("__aether_guards__", guards)
 
 
-def UseInterceptors(*interceptors: type) -> Callable[[Decorated], Decorated]:
-    """Apply interceptor classes to a controller or route method."""
+def UseInterceptors(*interceptors: type | object) -> Callable[[Decorated], Decorated]:
+    """Apply interceptor classes or instances to a controller or route method."""
     return _append_metadata("__aether_interceptors__", interceptors)
 
 
-def UseFilters(*filters: type) -> Callable[[Decorated], Decorated]:
-    """Apply exception filter classes to a controller or route method."""
+def UseFilters(*filters: type | object) -> Callable[[Decorated], Decorated]:
+    """Apply exception filter classes or instances to a controller or route method."""
     return _append_metadata("__aether_filters__", filters)
 
 
@@ -391,7 +391,7 @@ def Middleware() -> Callable[[T], T]:
 
 def _append_metadata(
     attribute: str,
-    values: Sequence[type],
+    values: Sequence[type | object],
 ) -> Callable[[Decorated], Decorated]:
     def decorate(target: Decorated) -> Decorated:
         existing = tuple(getattr(target, attribute, ()))

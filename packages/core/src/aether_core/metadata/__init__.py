@@ -6,6 +6,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
+from aether_di import ForwardRef
+
 from aether_core.exceptions import ModuleDefinitionError
 
 T = TypeVar("T", bound=type)
@@ -26,7 +28,7 @@ class DynamicModule:
     """
 
     module: type
-    imports: tuple[type | DynamicModule, ...] = ()
+    imports: tuple[type | DynamicModule | ForwardRef, ...] = ()
     controllers: tuple[type, ...] = ()
     providers: tuple[object, ...] = ()
     exports: tuple[object, ...] = ()
@@ -37,7 +39,7 @@ class DynamicModule:
 class ModuleMetadata:
     """Immutable declarations used to compose one application module."""
 
-    imports: tuple[type | DynamicModule, ...] = ()
+    imports: tuple[type | DynamicModule | ForwardRef, ...] = ()
     controllers: tuple[type, ...] = ()
     providers: tuple[object, ...] = ()
     exports: tuple[object, ...] = ()
@@ -88,7 +90,7 @@ def Global() -> Callable[[T], T]:
 
 def Module(
     *,
-    imports: Sequence[type | DynamicModule] = (),
+    imports: Sequence[type | DynamicModule | ForwardRef] = (),
     controllers: Sequence[type] = (),
     providers: Sequence[object] = (),
     exports: Sequence[object] = (),

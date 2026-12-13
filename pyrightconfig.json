@@ -15,6 +15,7 @@
     "packages/events/src",
     "packages/jobs/src",
     "packages/integrations/database/src",
-    "packages/integrations/redis/src"
+    "packages/integrations/redis/src",
+    "packages/native/python"
   ]
 }

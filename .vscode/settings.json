@@ -15,6 +15,7 @@
     "${workspaceFolder}/packages/events/src",
     "${workspaceFolder}/packages/jobs/src",
     "${workspaceFolder}/packages/integrations/database/src",
-    "${workspaceFolder}/packages/integrations/redis/src"
+    "${workspaceFolder}/packages/integrations/redis/src",
+    "${workspaceFolder}/packages/native/python"
   ]
 }
