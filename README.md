@@ -170,7 +170,7 @@ python3 benchmarks/di_and_http_bench.py --smoke
 - [Ecosystem, Pipes, Events, Jobs & WebSockets](docs/guides/ecosystem.md)
 - [Configuration & CLI Guide](docs/guides/configuration-and-cli.md)
 - [Editor Setup](docs/guides/editor-setup.md)
-- [Architecture Decisions](docs/decisions/) · [Build Plan](BUILD_PLAN.md) · [Structure & Features](STRUCTURE_AND_FEATURES.md)
+- [Architecture Decisions](docs/decisions/) · [Benchmark Results](benchmarks/RESULTS.md)
 
 ---
 
