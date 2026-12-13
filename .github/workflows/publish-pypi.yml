@@ -32,6 +32,9 @@ jobs:
       - name: Sync workspace
         run: uv sync --all-packages --all-extras --group dev
 
+      - name: Verify lockstep package versions
+        run: uv run python scripts/bump_version.py --check
+
       - name: Build all workspace packages
         run: |
           rm -rf dist
