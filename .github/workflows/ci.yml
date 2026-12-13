@@ -9,6 +9,10 @@ on:
 jobs:
   quality-and-tests:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -16,7 +20,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
 
       - name: Sync workspace and dev tools
         run: uv sync --all-packages --all-extras --group dev
@@ -35,8 +39,21 @@ jobs:
           uv run coverage run --branch --source=packages -m unittest discover -s tests -t . -v
           uv run coverage report --omit="*/tests/*,*/__pycache__/*" --fail-under=90
 
+      - name: Verify CLI commands against modular_api example
+        run: |
+          uv run aether --config examples/modular_api/aether.config.json config-check
+          uv run aether --config examples/modular_api/aether.config.json doctor
+          uv run aether --config examples/modular_api/aether.config.json inspect routes
+          uv run aether --config examples/modular_api/aether.config.json repl --debug
+
+      - name: Run modular_api example tests
+        run: uv run python -m unittest discover -s examples/modular_api/tests -t . -v
+
       - name: Smoke-test benchmark
         run: uv run python benchmarks/di_and_http_bench.py --smoke
 
       - name: Build all workspace distributions
-        run: uv build --all-packages
+        if: matrix.python-version == '3.12'
+        run: |
+          uv build --all-packages
+          test -n "$(ls -A dist/*.whl)"

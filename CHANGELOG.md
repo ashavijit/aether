@@ -23,6 +23,7 @@ Package versions are managed independently. Entries name the distributions they 
 - Interactive DI container REPL (`aether repl` / `aether repl --debug`) in `aether_cli`.
 - `@Memoize(ttl_seconds)` and `@Timeout(seconds)` async method resilience decorators in `aether_core` / `aether`.
 - `@Deprecated(sunset=...)`, `@Idempotent(ttl_seconds=...)` / `IdempotencyInterceptor`, and `@RequirePermissions(...)` / `PermissionsGuard` in `aether_http`.
+- Expanded CI checks (Python 3.12/3.13 matrix, CLI smoke checks, `modular_api` example tests, banned-filename & copyright header PR gates, `uv lock --check`) and added `benchmarks/framework_comparison.py`.
 
 ## 0.3.0 — unreleased
 
