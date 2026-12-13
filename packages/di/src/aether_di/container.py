@@ -19,7 +19,7 @@ from aether_di.exceptions import (
 )
 from aether_di.graph import Binding, ModuleSpec, ProviderGraph
 from aether_di.providers import _MISSING, Provider, Scope, provider_scope
-from aether_di.tokens import Inject
+from aether_di.tokens import ForwardRef, Inject, Optional
 
 T = TypeVar("T")
 _BindingKey = tuple[type, object]
@@ -71,8 +71,13 @@ class Container:
             raise CircularDependencyError(_format_path(cycle))
 
         next_path = [*path, binding]
-        for token in self._dependency_tokens(binding.provider):
-            dependency = self._lookup_dependency(binding.module, token, next_path)
+        for token, is_optional in self._dependency_specs(binding.provider):
+            try:
+                dependency = self._lookup_dependency(binding.module, token, next_path)
+            except ProviderNotFoundError:
+                if is_optional:
+                    continue
+                raise
             if provider_scope(dependency.provider) is Scope.REQUEST and any(
                 provider_scope(parent.provider) is Scope.SINGLETON
                 for parent in next_path
@@ -227,8 +232,17 @@ class Container:
                     f"{parameter.name} needs a type annotation"
                 )
 
-            token = _injection_token(annotation)
-            value = await self._resolve_dependency(binding.module, token, path)
+            token, is_optional = _injection_spec(annotation)
+            try:
+                value = await self._resolve_dependency(binding.module, token, path)
+            except ProviderNotFoundError:
+                if not is_optional:
+                    raise
+                value = (
+                    parameter.default
+                    if parameter.default is not inspect.Parameter.empty
+                    else None
+                )
             if parameter.kind is inspect.Parameter.POSITIONAL_ONLY:
                 positional_only.append(value)
             else:
@@ -270,11 +284,15 @@ class Container:
             detail = f" Dependency path: {path_text}." if path_text else ""
             raise type(error)(f"{error}{detail}") from error
 
-    def _dependency_tokens(self, provider: Provider) -> tuple[object, ...]:
+    def _dependency_specs(self, provider: Provider) -> tuple[tuple[object, bool], ...]:
         if provider.use_existing is not _MISSING:
-            return (provider.use_existing,)
+            return ((provider.use_existing, False),)
         if provider.use_class is None:
-            return provider.inject if provider.use_factory is not None else ()
+            return (
+                tuple((token, False) for token in provider.inject)
+                if provider.use_factory is not None
+                else ()
+            )
 
         try:
             signature, hints = _constructor_info(provider.use_class)
@@ -284,7 +302,7 @@ class Container:
                 f"{error}"
             ) from error
 
-        tokens: list[object] = []
+        specs: list[tuple[object, bool]] = []
         for parameter in signature.parameters.values():
             if parameter.name == "self" or parameter.kind in (
                 inspect.Parameter.VAR_POSITIONAL,
@@ -299,8 +317,8 @@ class Container:
                     f"Constructor parameter {provider.use_class.__qualname__}."
                     f"{parameter.name} needs a type annotation"
                 )
-            tokens.append(_injection_token(annotation))
-        return tuple(tokens)
+            specs.append(_injection_spec(annotation))
+        return tuple(specs)
 
     def _current_exit_stack(self, path: Sequence[Binding]) -> AsyncExitStack:
         if any(provider_scope(binding.provider) is Scope.SINGLETON for binding in path):
@@ -334,14 +352,20 @@ def _format_path(path: Sequence[Binding]) -> str:
     )
 
 
-def _injection_token(annotation: object) -> object:
+def _injection_spec(annotation: object) -> tuple[object, bool]:
+    is_optional = False
+    target = annotation
     if get_origin(annotation) is Annotated:
         base_type, *metadata = get_args(annotation)
+        target = base_type
         for marker in metadata:
             if isinstance(marker, Inject):
-                return marker.token
-        return base_type
-    return annotation
+                target = marker.token
+            elif isinstance(marker, Optional):
+                is_optional = True
+    if isinstance(target, ForwardRef):
+        target = target.resolve()
+    return target, is_optional
 
 
 async def _register_cleanup(stack: AsyncExitStack, instance: object) -> None:

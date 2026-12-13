@@ -14,7 +14,7 @@ from aether_di.exceptions import (
 )
 from aether_di.graph import ModuleSpec
 from aether_di.providers import Injectable, Provider, Scope
-from aether_di.tokens import Inject, Token
+from aether_di.tokens import ForwardRef, Inject, Optional, Token, forward_ref
 
 __all__ = [
     "__version__",
@@ -23,13 +23,16 @@ __all__ = [
     "ContainerClosedError",
     "DependencyError",
     "DuplicateProviderError",
+    "ForwardRef",
     "Inject",
     "Injectable",
     "ModuleSpec",
     "ModuleVisibilityError",
+    "Optional",
     "Provider",
     "ProviderNotFoundError",
     "Scope",
     "ScopeError",
     "Token",
+    "forward_ref",
 ]

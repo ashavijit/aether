@@ -14,9 +14,20 @@ from typing import Annotated, get_args, get_origin, get_type_hints
 from aether_core import Application, ModuleGraph
 from aether_core.metadata import ModuleMetadata, module_metadata
 
+from aether_http.context import CustomParamMarker
 from aether_http.controllers import ControllerMetadata, RouteMetadata
 from aether_http.exceptions import HTTPException
-from aether_http.requests import Body, Cookies, Form, Header, Param, Query, Request
+from aether_http.requests import (
+    Body,
+    Cookies,
+    FileField,
+    Form,
+    Header,
+    Param,
+    Query,
+    Request,
+    UploadedFile,
+)
 
 
 class ParameterSource(StrEnum):
@@ -28,7 +39,9 @@ class ParameterSource(StrEnum):
     COOKIE = "cookie"
     BODY = "body"
     FORM = "form"
+    FILE = "file"
     REQUEST = "request"
+    CUSTOM = "custom"
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +54,7 @@ class ParameterPlan:
     source_name: str
     required: bool
     default: object = inspect.Parameter.empty
+    custom_marker: CustomParamMarker | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +172,7 @@ class Router:
                 class_filters = tuple(getattr(controller, "__aether_filters__", ()))
                 class_pipes = tuple(getattr(controller, "__aether_pipes__", ()))
                 class_security = tuple(getattr(controller, "__aether_security__", ()))
+                class_tags = tuple(getattr(controller, "__aether_tags__", ()))
                 class_versions = tuple(getattr(controller, "__aether_version__", ()))
                 for handler_name, function in inspect.getmembers(
                     controller, predicate=inspect.isfunction
@@ -207,7 +222,17 @@ class Router:
                                 handler_function=function,
                                 response_annotation=return_annotation,
                                 parameters=parameters,
-                                tags=controller_metadata.tags,
+                                tags=tuple(
+                                    dict.fromkeys(
+                                        (
+                                            *controller_metadata.tags,
+                                            *class_tags,
+                                            *tuple(
+                                                getattr(function, "__aether_tags__", ())
+                                            ),
+                                        )
+                                    )
+                                ),
                                 guards=(
                                     *class_guards,
                                     *tuple(getattr(function, "__aether_guards__", ())),
@@ -310,6 +335,14 @@ def _compile_parameters(
         elif isinstance(marker, Form):
             source = ParameterSource.FORM
             source_name = marker.name or ""
+        elif isinstance(marker, FileField) or base_type is UploadedFile:
+            source = ParameterSource.FILE
+            source_name = (
+                marker.name if isinstance(marker, FileField) and marker.name else ""
+            )
+        elif isinstance(marker, CustomParamMarker):
+            source = ParameterSource.CUSTOM
+            source_name = parameter.name
         elif parameter.name in path_parameter_names:
             source, source_name = ParameterSource.PATH, parameter.name
         else:
@@ -328,6 +361,9 @@ def _compile_parameters(
                 source_name=source_name,
                 required=parameter.default is inspect.Parameter.empty,
                 default=parameter.default,
+                custom_marker=(
+                    marker if isinstance(marker, CustomParamMarker) else None
+                ),
             )
         )
     return tuple(plans)
@@ -348,7 +384,19 @@ def _annotation_marker(annotation: object) -> tuple[object, object | None]:
     if get_origin(annotation) is Annotated:
         base_type, *metadata = get_args(annotation)
         for marker in metadata:
-            if isinstance(marker, (Param, Query, Header, Cookies, Body, Form)):
+            if isinstance(
+                marker,
+                (
+                    Param,
+                    Query,
+                    Header,
+                    Cookies,
+                    Body,
+                    Form,
+                    FileField,
+                    CustomParamMarker,
+                ),
+            ):
                 return base_type, marker
         return base_type, None
     return annotation, None

@@ -21,6 +21,10 @@ _HTTP_CODE_ATTR = "__aether_http_code__"
 _PIPES_ATTR = "__aether_pipes__"
 _RESPONSE_HEADERS_ATTR = "__aether_response_headers__"
 _VERSION_ATTR = "__aether_version__"
+_TAGS_ATTR = "__aether_tags__"
+_API_PARAMS_ATTR = "__aether_api_params__"
+_API_EXCLUDE_ATTR = "__aether_api_exclude__"
+_DEPRECATED_ATTR = "__aether_deprecated__"
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +210,113 @@ def ApiResponse(
     return decorate
 
 
+@dataclass(frozen=True, slots=True)
+class ApiProperty:
+    """Annotate a dataclass field with OpenAPI description, example, and deprecation."""
+
+    description: str = ""
+    example: object = None
+    deprecated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ApiParameterDoc:
+    """Documented extra query or header parameter for OpenAPI output."""
+
+    name: str
+    location: str
+    description: str = ""
+    required: bool = False
+    schema_type: str = "string"
+
+
+def ApiTags(*tags: str) -> Callable[[T | Handler], T | Handler]:
+    """Attach OpenAPI tags to a controller class or route method."""
+    cleaned = tuple(tag.strip() for tag in tags if tag.strip())
+    if not cleaned:
+        raise ValueError("ApiTags requires at least one non-empty tag")
+
+    def decorate(target: T | Handler) -> T | Handler:
+        existing = tuple(getattr(target, _TAGS_ATTR, ()))
+        setattr(target, _TAGS_ATTR, (*existing, *cleaned))
+        return target
+
+    return decorate
+
+
+def ApiQuery(
+    name: str,
+    *,
+    description: str = "",
+    required: bool = False,
+    schema_type: str = "string",
+) -> Callable[[Handler], Handler]:
+    """Document a query parameter in OpenAPI for a route method."""
+    doc = ApiParameterDoc(
+        name=name,
+        location="query",
+        description=description,
+        required=required,
+        schema_type=schema_type,
+    )
+
+    def decorate(handler: Handler) -> Handler:
+        existing = tuple(getattr(handler, _API_PARAMS_ATTR, ()))
+        setattr(handler, _API_PARAMS_ATTR, (*existing, doc))
+        return handler
+
+    return decorate
+
+
+def ApiHeader(
+    name: str,
+    *,
+    description: str = "",
+    required: bool = False,
+    schema_type: str = "string",
+) -> Callable[[Handler], Handler]:
+    """Document an HTTP header parameter in OpenAPI for a route method."""
+    doc = ApiParameterDoc(
+        name=name,
+        location="header",
+        description=description,
+        required=required,
+        schema_type=schema_type,
+    )
+
+    def decorate(handler: Handler) -> Handler:
+        existing = tuple(getattr(handler, _API_PARAMS_ATTR, ()))
+        setattr(handler, _API_PARAMS_ATTR, (*existing, doc))
+        return handler
+
+    return decorate
+
+
+def ApiExcludeEndpoint() -> Callable[[Handler], Handler]:
+    """Exclude a route method from generated OpenAPI documentation."""
+
+    def decorate(handler: Handler) -> Handler:
+        setattr(handler, _API_EXCLUDE_ATTR, True)
+        return handler
+
+    return decorate
+
+
+def Deprecated(*, sunset: str | None = None) -> Callable[[Handler], Handler]:
+    """Mark a route deprecated in OpenAPI and emit ``Deprecation`` response headers."""
+
+    def decorate(handler: Handler) -> Handler:
+        setattr(handler, _DEPRECATED_ATTR, True)
+        headers: list[tuple[bytes, bytes]] = [(b"deprecation", b"true")]
+        if sunset is not None:
+            headers.append((b"sunset", sunset.encode("latin-1")))
+        existing = tuple(getattr(handler, _RESPONSE_HEADERS_ATTR, ()))
+        setattr(handler, _RESPONSE_HEADERS_ATTR, (*existing, *headers))
+        return handler
+
+    return decorate
+
+
 def ApiBearerAuth(name: str = "BearerAuth") -> Callable[[T | Handler], T | Handler]:
     """Document bearer-token security for a controller or endpoint."""
     if not name:
@@ -381,11 +492,18 @@ def _normalize_route(path: str) -> str:
 
 __all__ = [
     "ApiBearerAuth",
+    "ApiExcludeEndpoint",
+    "ApiHeader",
+    "ApiParameterDoc",
+    "ApiProperty",
+    "ApiQuery",
     "ApiResponse",
+    "ApiTags",
     "Catch",
     "Controller",
     "ControllerMetadata",
     "Delete",
+    "Deprecated",
     "Get",
     "HttpCode",
     "Middleware",

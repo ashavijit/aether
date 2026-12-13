@@ -26,3 +26,26 @@ jobs:
             echo "::error::typing.Any is not allowed in packages/ or examples/."
             exit 1
           fi
+
+      - name: Verify no banned filename patterns
+        run: |
+          if git diff --name-only --diff-filter=AMR origin/${{ github.base_ref }}...HEAD | grep -iE '(^|/)[^/]*nest[^/]*$'; then
+            echo "::error::Filenames must not contain 'nest'."
+            exit 1
+          fi
+
+      - name: Verify copyright headers on added Python files
+        run: |
+          for file in $(git diff --name-only --diff-filter=A origin/${{ github.base_ref }}...HEAD -- '*.py'); do
+            if ! head -n 1 "$file" | grep -q "Copyright (c) 2026 Aether contributors."; then
+              echo "::error::Missing copyright header in $file"
+              exit 1
+            fi
+          done
+
+      - name: Verify no banned typing patterns in tests
+        run: |
+          if git diff origin/${{ github.base_ref }}...HEAD -- tests | grep -E '^\+.*from typing import.*\bAny\b'; then
+            echo "::error::typing.Any is not allowed in tests/."
+            exit 1
+          fi

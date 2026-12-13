@@ -19,6 +19,7 @@ from aether_cli.commands.install import run_install
 from aether_cli.commands.lock import check_lock, lock_path, write_lock
 from aether_cli.commands.new import new_project
 from aether_cli.commands.prod import run_prod
+from aether_cli.commands.repl import run_repl
 from aether_cli.commands.server import run_server
 from aether_cli.commands.test import run_test
 
@@ -36,6 +37,7 @@ __all__ = [
     "run_inspect",
     "run_install",
     "run_prod",
+    "run_repl",
     "run_server",
     "run_test",
     "validate_config",

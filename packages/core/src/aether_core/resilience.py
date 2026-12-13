@@ -136,11 +136,60 @@ def Retry(
     return decorate
 
 
+def Timeout(
+    seconds: float,
+) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
+    """Enforce an ``asyncio.wait_for`` deadline on an async function or method."""
+    if seconds <= 0:
+        raise ValueError("Timeout seconds must be positive")
+
+    def decorate(
+        func: Callable[P, Awaitable[R]],
+    ) -> Callable[P, Awaitable[R]]:
+        @functools.wraps(func)
+        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            return await asyncio.wait_for(func(*args, **kwargs), timeout=seconds)
+
+        return wrapper
+
+    return decorate
+
+
+def Memoize(
+    ttl_seconds: float = 60.0,
+) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
+    """Cache async function or method results in memory for ``ttl_seconds``."""
+    if ttl_seconds <= 0:
+        raise ValueError("Memoize ttl_seconds must be positive")
+
+    def decorate(
+        func: Callable[P, Awaitable[R]],
+    ) -> Callable[P, Awaitable[R]]:
+        cache: dict[tuple[object, ...], tuple[float, R]] = {}
+
+        @functools.wraps(func)
+        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            key = (args, tuple(sorted(kwargs.items())))
+            now = time.monotonic()
+            cached = cache.get(key)
+            if cached is not None and now < cached[0]:
+                return cached[1]
+            result = await func(*args, **kwargs)
+            cache[key] = (now + ttl_seconds, result)
+            return result
+
+        return wrapper
+
+    return decorate
+
+
 __all__ = [
     "CircuitBreaker",
     "CircuitBreakerConfig",
     "CircuitOpenError",
     "CircuitState",
+    "Memoize",
     "Retry",
+    "Timeout",
     "retry_async",
 ]
