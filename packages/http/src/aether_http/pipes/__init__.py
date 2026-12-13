@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import types
 from collections.abc import Mapping
 from dataclasses import dataclass, is_dataclass
@@ -126,7 +127,9 @@ def _coerce_value(value: object, annotation: object, name: str) -> object:
         if annotation is object:
             return value
         if annotation is bool:
-            return ParseBoolPipe().transform(
+            if isinstance(value, bool):
+                return value
+            return _PARSE_BOOL_PIPE.transform(
                 value, ArgumentMetadata(type="custom", metatype=bool, data=name)
             )
         if isinstance(annotation, type) and issubclass(annotation, Enum):
@@ -134,9 +137,8 @@ def _coerce_value(value: object, annotation: object, name: str) -> object:
         if isinstance(annotation, type) and is_dataclass(annotation):
             if not isinstance(value, Mapping):
                 raise ValueError("expected a JSON object")
-            hints = get_type_hints(annotation, include_extras=True)
-            field_names = {item.name for item in dataclasses.fields(annotation)}
-            unknown_fields = set(value) - field_names
+            field_names, field_hints = _dataclass_plan(annotation)
+            unknown_fields = [k for k in value if k not in field_names]
             if unknown_fields:
                 raise ValueError(
                     f"unexpected field(s): {', '.join(sorted(unknown_fields))}"
@@ -144,7 +146,7 @@ def _coerce_value(value: object, annotation: object, name: str) -> object:
             converted = {
                 field_name: _coerce_value(
                     field_value,
-                    hints.get(field_name, object),
+                    field_hints.get(field_name, object),
                     f"{name}.{field_name}",
                 )
                 for field_name, field_value in value.items()
@@ -153,7 +155,9 @@ def _coerce_value(value: object, annotation: object, name: str) -> object:
         if annotation is str:
             return str(value)
         if annotation is int:
-            return ParseIntPipe().transform(
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+            return _PARSE_INT_PIPE.transform(
                 value, ArgumentMetadata(type="custom", metatype=int, data=name)
             )
         if annotation is float:
@@ -172,6 +176,19 @@ def _coerce_value(value: object, annotation: object, name: str) -> object:
         raise
     except (NameError, TypeError, ValueError) as error:
         raise RequestValidationError(f"Invalid value for {name!r}: {error}") from error
+
+
+@functools.lru_cache(maxsize=512)
+def _dataclass_plan(cls: type[object]) -> tuple[frozenset[str], dict[str, object]]:
+    if not is_dataclass(cls):
+        raise TypeError(f"{cls.__qualname__} must be a dataclass")
+    hints = get_type_hints(cls, include_extras=True)
+    field_names = frozenset(item.name for item in dataclasses.fields(cls))
+    return field_names, hints
+
+
+_PARSE_BOOL_PIPE = ParseBoolPipe()
+_PARSE_INT_PIPE = ParseIntPipe()
 
 
 class TrimPipe:

@@ -124,16 +124,16 @@ async def _measure_async(
     expected_status: int = 200,
 ) -> _ScenarioStats:
     await call()
-    latencies: list[float] = []
+    latencies = [0.0] * iterations
     tracemalloc.start()
     t_total_start = time.perf_counter()
-    for _ in range(iterations):
+    for index in range(iterations):
         t0 = time.perf_counter()
         status = await call()
         t1 = time.perf_counter()
         if status != expected_status:
             raise RuntimeError(f"Expected {expected_status}, got {status}")
-        latencies.append((t1 - t0) * 1_000_000.0)
+        latencies[index] = (t1 - t0) * 1_000_000.0
     elapsed = time.perf_counter() - t_total_start
     _, peak_bytes = tracemalloc.get_traced_memory()
     tracemalloc.stop()
@@ -153,16 +153,16 @@ def _measure_sync(
     expected_status: int = 200,
 ) -> _ScenarioStats:
     call()
-    latencies: list[float] = []
+    latencies = [0.0] * iterations
     tracemalloc.start()
     t_total_start = time.perf_counter()
-    for _ in range(iterations):
+    for index in range(iterations):
         t0 = time.perf_counter()
         status = call()
         t1 = time.perf_counter()
         if status != expected_status:
             raise RuntimeError(f"Expected {expected_status}, got {status}")
-        latencies.append((t1 - t0) * 1_000_000.0)
+        latencies[index] = (t1 - t0) * 1_000_000.0
     elapsed = time.perf_counter() - t_total_start
     _, peak_bytes = tracemalloc.get_traced_memory()
     tracemalloc.stop()

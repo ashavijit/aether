@@ -14,7 +14,8 @@ from enum import Enum
 from typing import Literal, Protocol, Union, get_args, get_origin, get_type_hints
 
 from aether_core import Application, ApplicationState
-from aether_di import ProviderNotFoundError, Token
+from aether_di import ProviderNotFoundError, Scope, Token
+from aether_di.providers import provider_scope
 
 from aether_http.context import ExecutionContext
 from aether_http.exceptions import HTTPException, RequestValidationError
@@ -118,6 +119,7 @@ class ASGIAdapter:
         self._global_pipes: list[type | object] = []
         self._global_interceptors: list[type | object] = []
         self._global_filters: list[type | object] = []
+        self._has_request_scoped = True
         self._startup_lock = asyncio.Lock()
 
     def use(self, middleware: type | object) -> ASGIAdapter:
@@ -228,7 +230,12 @@ class ASGIAdapter:
                 scope=scope,
                 body=await _read_body(receive, max_bytes=self.max_body_bytes),
             )
-            async with self.application.container.request_context():
+            if self._has_request_scoped:
+                async with self.application.container.request_context():
+                    response = await _dispatch_response(
+                        self._dispatch_with_middleware, request
+                    )
+            else:
                 response = await _dispatch_response(
                     self._dispatch_with_middleware, request
                 )
@@ -289,6 +296,10 @@ class ASGIAdapter:
                 )
                 await self._collect_app_enhancers()
                 self._collect_module_middlewares()
+                self._has_request_scoped = any(
+                    provider_scope(binding.provider) is Scope.REQUEST
+                    for binding in self.application.container.graph.bindings_in_order()
+                )
                 self._router = router
             except BaseException:
                 if started_here:
@@ -319,6 +330,8 @@ class ASGIAdapter:
         self._scoped_middlewares = list(consumer.registrations)
 
     def _active_middlewares_for(self, request: Request) -> list[type | object]:
+        if not self._scoped_middlewares:
+            return self._middlewares
         active: list[type | object] = list(self._middlewares)
         for registration in self._scoped_middlewares:
             included = any(
@@ -338,6 +351,15 @@ class ASGIAdapter:
     async def _dispatch_with_middleware(
         self, request: Request
     ) -> Response | StreamingResponse:
+        if not self._middlewares and not self._scoped_middlewares:
+            try:
+                result = await self._dispatch(request)
+            except Exception as error:
+                return await self._handle_exception(error, request)
+            if isinstance(result, StreamingResponse):
+                return result
+            return _to_response(result)
+
         middlewares = self._active_middlewares_for(request)
 
         async def dispatch(index: int) -> object:
@@ -649,6 +671,9 @@ class ASGIAdapter:
         )
 
 
+_DEFAULT_VALIDATION_PIPE = ValidationPipe()
+
+
 async def _bind_parameters(
     plans: tuple[ParameterPlan, ...],
     path_params: dict[str, str],
@@ -658,7 +683,7 @@ async def _bind_parameters(
     context: ExecutionContext | None = None,
 ) -> dict[str, object]:
     arguments: dict[str, object] = {}
-    default_pipe = ValidationPipe()
+    default_pipe = _DEFAULT_VALIDATION_PIPE
     for plan in plans:
         if plan.source is ParameterSource.REQUEST:
             arguments[plan.name] = request

@@ -7,10 +7,10 @@ Measured in-process via [`framework_comparison.py`](framework_comparison.py) (`3
 
 | Framework | Startup (ms) | Simple GET | Path+Query GET | JSON POST + Validation | 2-Middleware GET | Async 200-Conc | Peak Mem (KB) |
 |---|---:|---|---|---|---|---:|---:|
-| **Aether (ASGI + DI)** | **0.17** | **14,008 req/s** (p50 65.0µs, p99 166.5µs) | **8,652 req/s** (p50 105.6µs, p99 292.4µs) | 4,015 req/s (p50 235.5µs, p99 406.2µs) | **9,692 req/s** (p50 97.9µs, p99 188.2µs) | **57,116 req/s** | 370.1 |
-| **FastAPI (ASGI)** | 14.53 | 7,244 req/s (p50 133.0µs, p99 226.9µs) | 5,898 req/s (p50 159.5µs, p99 489.3µs) | 5,834 req/s (p50 167.5µs, p99 237.3µs) | 1,182 req/s (p50 798.3µs, p99 1634.3µs) | 35,875 req/s | 107.5 |
-| **Flask (WSGI)** | 1.55 | 7,892 req/s (p50 115.2µs, p99 243.8µs) | 5,953 req/s (p50 160.2µs, p99 257.2µs) | 6,656 req/s (p50 144.4µs, p99 244.5µs) | 7,481 req/s (p50 124.1µs, p99 388.4µs) | n/a (WSGI) | 223.0 |
-| **Django (WSGI)** | 0.59 | 8,211 req/s (p50 119.5µs, p99 176.4µs) | 6,733 req/s (p50 144.7µs, p99 234.3µs) | **6,862 req/s** (p50 136.4µs, p99 278.3µs) | 7,972 req/s (p50 121.0µs, p99 213.3µs) | n/a (WSGI) | **98.3** |
+| **Aether (ASGI + DI)** | **0.18** | **18,116 req/s** (p50 53.2µs, p99 106.0µs) | **11,046 req/s** (p50 77.7µs, p99 175.0µs) | **11,321 req/s** (p50 84.5µs, p99 146.7µs) | **10,607 req/s** (p50 89.2µs, p99 180.1µs) | **84,764 req/s** | 75.2 |
+| **FastAPI (ASGI)** | 12.18 | 7,294 req/s (p50 132.0µs, p99 233.6µs) | 5,890 req/s (p50 163.6µs, p99 300.1µs) | 5,187 req/s (p50 172.4µs, p99 567.6µs) | 1,151 req/s (p50 809.2µs, p99 1421.5µs) | 38,648 req/s | 82.2 |
+| **Flask (WSGI)** | 1.77 | 8,045 req/s (p50 116.0µs, p99 252.8µs) | 5,875 req/s (p50 157.6µs, p99 333.0µs) | 6,463 req/s (p50 146.5µs, p99 290.8µs) | 7,206 req/s (p50 127.9µs, p99 313.7µs) | n/a (WSGI) | 195.4 |
+| **Django (WSGI)** | 0.64 | 7,910 req/s (p50 120.4µs, p99 242.9µs) | 6,332 req/s (p50 149.4µs, p99 308.5µs) | 6,447 req/s (p50 142.0µs, p99 419.8µs) | 7,257 req/s (p50 123.0µs, p99 377.7µs) | n/a (WSGI) | **73.0** |
 
 ## Scenarios Measured
 
@@ -22,4 +22,4 @@ Measured in-process via [`framework_comparison.py`](framework_comparison.py) (`3
 6. **Async 200-Concurrency**: `200` concurrent `GET /items/ping` coroutines via `asyncio.gather` (ASGI only).
 7. **Peak Memory (`KB`)**: `tracemalloc` peak allocation during the `3,000`-request JSON POST validation loop.
 
-> FastAPI `0.168.0`, Flask `3.1.3`, and Django `6.1.4` were installed temporarily for measurement and uninstalled immediately afterward so Aether remains dependency-light.
+> FastAPI, Flask, and Django were installed temporarily for measurement and uninstalled immediately afterward so Aether remains dependency-light.
