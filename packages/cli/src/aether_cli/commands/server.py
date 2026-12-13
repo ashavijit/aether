@@ -23,8 +23,8 @@ def run_server(
 ) -> int:
     """Launch Uvicorn or Aether's native HTTP/1.1 server for the ASGI target."""
     validate_config(config)
-    if engine == "native":
-        return _run_native(config)
+    if engine in {"native", "rust"}:
+        return _run_native(config, use_rust=engine == "rust")
     if importlib.util.find_spec("uvicorn") is None:
         raise RuntimeError(
             "Uvicorn is required for 'aether dev/start'; install aether[server]"
@@ -51,8 +51,8 @@ def run_server(
         ) from error
 
 
-def _run_native(config: ProjectConfig) -> int:
-    from aether_http import ASGIAdapter, serve_http
+def _run_native(config: ProjectConfig, *, use_rust: bool = False) -> int:
+    from aether_http import ASGIAdapter, serve_http, serve_rust_http
 
     module_name, separator, attribute_name = config.application.partition(":")
     if not separator or not module_name or not attribute_name:
@@ -63,10 +63,9 @@ def _run_native(config: ProjectConfig) -> int:
         target = getattr(target, part)
     if not isinstance(target, ASGIAdapter):
         raise TypeError("Native server engine requires an ASGIAdapter entrypoint")
+    runner = serve_rust_http if use_rust else serve_http
     try:
-        asyncio.run(
-            serve_http(target, host=config.server.host, port=config.server.port)
-        )
+        asyncio.run(runner(target, host=config.server.host, port=config.server.port))
     except KeyboardInterrupt:
         return 0
     return 0

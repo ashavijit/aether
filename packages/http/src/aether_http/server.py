@@ -7,7 +7,9 @@ from __future__ import annotations
 import asyncio
 import email.utils
 import http
+import importlib
 import time
+from typing import Protocol
 
 from aether_http.asgi import ASGIAdapter
 from aether_http.responses import Response, StreamingResponse
@@ -281,4 +283,144 @@ async def serve_http(
         await server.close()
 
 
-__all__ = ["AetherHttpProtocol", "AetherHttpServer", "serve_http"]
+class _ReplySenderProtocol(Protocol):
+    def send(
+        self,
+        status: int,
+        headers: list[tuple[bytes, bytes]],
+        body: bytes,
+    ) -> None: ...
+
+
+class _NativeServerProtocol(Protocol):
+    @property
+    def bound_port(self) -> int: ...
+
+    def start(
+        self,
+        host: str,
+        port: int,
+        call_soon_threadsafe: object,
+        py_dispatch: object,
+    ) -> int: ...
+
+    def stop(self) -> None: ...
+
+
+class RustHttpServer:
+    """Tokio + Hyper HTTP/1.1 keep-alive server backed by ``aether_native``."""
+
+    def __init__(
+        self,
+        adapter: ASGIAdapter,
+        *,
+        host: str = "127.0.0.1",
+        port: int = 8000,
+    ) -> None:
+        """Configure bind host, port, and target ``ASGIAdapter``."""
+        self.adapter = adapter
+        self.host = host
+        self.port = port
+        self._native: _NativeServerProtocol | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def bound_port(self) -> int:
+        """Return the active bound TCP port."""
+        if self._native is None:
+            return self.port
+        return int(self._native.bound_port)
+
+    async def start(self) -> None:
+        """Boot the application and start the Rust Tokio/Hyper listener."""
+        try:
+            native_mod = importlib.import_module("aether_native")
+        except ImportError as error:
+            raise RuntimeError(
+                "aether-native is required for RustHttpServer; "
+                "install packages/native via maturin"
+            ) from error
+        await self.adapter._ensure_started()
+        loop = asyncio.get_running_loop()
+        server_cls = native_mod.NativeHttpServer
+        native_server: _NativeServerProtocol = server_cls()
+
+        async def _handle_and_reply(
+            method: str,
+            path: str,
+            query: bytes,
+            headers: list[tuple[bytes, bytes]],
+            body: bytes,
+            sender: _ReplySenderProtocol,
+        ) -> None:
+            result = await self.adapter.handle_direct(
+                method,
+                path,
+                query_string=query,
+                headers=tuple(headers),
+                body=body,
+            )
+            if isinstance(result, StreamingResponse):
+                chunks: list[bytes] = []
+                async for piece in result.content:
+                    chunks.append(piece)
+                resp_headers: list[tuple[bytes, bytes]] = [
+                    (b"content-type", result.media_type.encode("latin-1")),
+                    *result.headers,
+                ]
+                sender.send(result.status_code, resp_headers, b"".join(chunks))
+            else:
+                sender.send(
+                    result.status_code,
+                    list(result.headers),
+                    b"" if method == "HEAD" else result.body,
+                )
+
+        def _schedule(
+            method: str,
+            path: str,
+            query: bytes,
+            headers: list[tuple[bytes, bytes]],
+            body: bytes,
+            sender: _ReplySenderProtocol,
+        ) -> None:
+            task = loop.create_task(
+                _handle_and_reply(method, path, query, headers, body, sender)
+            )
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+        native_server.start(self.host, self.port, loop.call_soon_threadsafe, _schedule)
+        self._native = native_server
+
+    async def close(self) -> None:
+        """Stop the Rust Tokio/Hyper server and close the Aether application."""
+        if self._native is not None:
+            self._native.stop()
+            self._native = None
+        await self.adapter.application.close()
+
+
+async def serve_rust_http(
+    adapter: ASGIAdapter,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8000,
+) -> None:
+    """Run ``RustHttpServer`` until cancelled."""
+    server = RustHttpServer(adapter, host=host, port=port)
+    await server.start()
+    stop_event = asyncio.Event()
+    try:
+        await stop_event.wait()
+    finally:
+        await server.close()
+
+
+__all__ = [
+    "AetherHttpProtocol",
+    "AetherHttpServer",
+    "RustHttpServer",
+    "serve_http",
+    "serve_rust_http",
+]

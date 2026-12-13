@@ -12,3 +12,5 @@ build/
 .coverage
 htmlcov/
 .DS_Store
+packages/native/target/
+packages/native/Cargo.lock
