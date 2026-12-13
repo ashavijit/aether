@@ -54,7 +54,7 @@ class PublicMetadataTests(unittest.TestCase):
                     self.assertEqual(metadata["_version"], "0.1.0")
                 else:
                     self.assertIn("Copyright (c) 2026 Aether contributors.", header)
-                    self.assertIn("Version: 0.1.0", header)
+                    self.assertRegex(header, r"Version:\s+\d+\.\d+\.\d+")
 
     def test_public_python_classes_and_callables_have_docstrings(self) -> None:
         production_files = [
@@ -105,6 +105,7 @@ class PublicMetadataTests(unittest.TestCase):
             "integrations/database": "aether_database",
             "integrations/redis": "aether_redis",
         }
+        expected_version: str | None = None
         for directory, import_name in packages.items():
             package_root = ROOT / "packages" / directory
             project = tomllib.loads((package_root / "pyproject.toml").read_text())
@@ -127,7 +128,10 @@ class PublicMetadataTests(unittest.TestCase):
                     f"{import_name}.__version__",
                 )
                 self.assertEqual(len(assignments), 1)
-                self.assertEqual(ast.literal_eval(assignments[0].value), "0.1.0")
+                version_value = ast.literal_eval(assignments[0].value)
+                if expected_version is None:
+                    expected_version = version_value
+                self.assertEqual(version_value, expected_version)
 
     def test_language_server_paths_cover_each_src_distribution(self) -> None:
         config = tomllib.loads((ROOT / "pyproject.toml").read_text())

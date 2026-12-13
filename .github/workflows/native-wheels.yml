@@ -1,0 +1,78 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.1
+name: Build aether-native wheels
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish built wheels to PyPI via Trusted Publishing (OIDC)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-wheels:
+    name: Build (${{ matrix.os }} / ${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64
+            args: --release --out dist --manylinux auto
+          - os: macos-14
+            target: aarch64
+            args: --release --out dist
+          - os: windows-latest
+            target: x86_64
+            args: --release --out dist
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build wheel with maturin
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: packages/native
+          target: ${{ matrix.target }}
+          args: ${{ matrix.args }}
+          command: build
+          manylinux: auto
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aether-native-${{ matrix.os }}-${{ matrix.target }}
+          path: packages/native/dist/*.whl
+
+  publish-wheels:
+    name: Publish aether-native to PyPI (OIDC)
+    needs: build-wheels
+    if: ${{ inputs.publish == true }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Download built wheels
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish to PyPI via Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+          packages-dir: dist/
