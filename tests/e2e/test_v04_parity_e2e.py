@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import unittest
+from collections.abc import Awaitable, Callable
 from contextlib import redirect_stdout
 from dataclasses import dataclass
 from typing import Annotated
@@ -102,7 +103,7 @@ CurrentUser = create_param_decorator(
 
 @dataclass(frozen=True, slots=True)
 class UserView:
-    username: Annotated[str, Transform(str.upper)]
+    username: Annotated[str, Transform(lambda value: str(value).upper())]
     email: Annotated[
         str,
         Expose("contact_email"),
@@ -155,9 +156,12 @@ class V04NestParityE2ETests(unittest.IsolatedAsyncioTestCase):
                 return req.headers.get("x-deny") != "1"
 
         class HeaderTagInterceptor:
-            async def intercept(self, request: Request, next_handler: object) -> object:
+            async def intercept(
+                self,
+                request: Request,
+                next_handler: Callable[[], Awaitable[object]],
+            ) -> object:
                 del request
-                assert callable(next_handler)
                 return await next_handler()
 
         @Catch(ValueError)
@@ -267,11 +271,15 @@ class V04NestParityE2ETests(unittest.IsolatedAsyncioTestCase):
                 "application/problem+json",
                 denied_res.headers.get("content-type", ""),
             )
-            self.assertEqual(denied_res.json()["title"], "Forbidden")
+            denied_payload = denied_res.json()
+            assert isinstance(denied_payload, dict)
+            self.assertEqual(denied_payload["title"], "Forbidden")
 
             missing_res = await client.get("/users/missing")
             self.assertEqual(missing_res.status_code, 404)
-            self.assertEqual(missing_res.json()["detail"], "Item not found")
+            missing_payload = missing_res.json()
+            assert isinstance(missing_payload, dict)
+            self.assertEqual(missing_payload["detail"], "Item not found")
 
             # 4. APP_FILTER catches ValueError
             boom_res = await client.get("/users/boom")
@@ -308,8 +316,14 @@ class V04NestParityE2ETests(unittest.IsolatedAsyncioTestCase):
 
             # 7. OpenAPI reflects @ApiTags, @ApiQuery, @ApiHeader, @ApiExcludeEndpoint
             doc = (await client.get("/openapi.json")).json()
-            self.assertNotIn("/users/hidden", doc["paths"])
-            me_op = doc["paths"]["/users/me"]["get"]
+            assert isinstance(doc, dict)
+            paths = doc["paths"]
+            assert isinstance(paths, dict)
+            self.assertNotIn("/users/hidden", paths)
+            me_path = paths["/users/me"]
+            assert isinstance(me_path, dict)
+            me_op = me_path["get"]
+            assert isinstance(me_op, dict)
             self.assertIn("Users", me_op["tags"])
             param_names = {p["name"] for p in me_op["parameters"]}
             self.assertIn("verbose", param_names)
@@ -554,12 +568,11 @@ class V04NestParityE2ETests(unittest.IsolatedAsyncioTestCase):
             pass
 
         ws_adapter = ASGIAdapter(Application(LiveWsModule))
-        incoming = iter(
-            [
-                {"type": "websocket.text", "text": '{"event":"ping","data":"  hi  "}'},
-                {"type": "websocket.disconnect"},
-            ]
-        )
+        incoming_messages: list[dict[str, object]] = [
+            {"type": "websocket.text", "text": '{"event":"ping","data":"  hi  "}'},
+            {"type": "websocket.disconnect"},
+        ]
+        incoming = iter(incoming_messages)
         outgoing: list[dict[str, object]] = []
 
         async def ws_recv() -> dict[str, object]:
@@ -594,12 +607,11 @@ class V04NestParityE2ETests(unittest.IsolatedAsyncioTestCase):
             pass
 
         g_adapter = ASGIAdapter(Application(GuardedWsModule))
-        g_incoming = iter(
-            [
-                {"type": "websocket.text", "text": '{"event":"secret","data":{}}'},
-                {"type": "websocket.disconnect"},
-            ]
-        )
+        g_messages: list[dict[str, object]] = [
+            {"type": "websocket.text", "text": '{"event":"secret","data":{}}'},
+            {"type": "websocket.disconnect"},
+        ]
+        g_incoming = iter(g_messages)
         g_outgoing: list[dict[str, object]] = []
 
         async def g_recv() -> dict[str, object]:
@@ -727,7 +739,12 @@ class V04NestParityE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(dep_res.headers.get("sunset"), "2027-01-01")
 
             doc = (await client.get("/openapi.json")).json()
-            self.assertTrue(doc["paths"]["/billing/legacy"]["get"]["deprecated"])
+            assert isinstance(doc, dict)
+            paths = doc["paths"]
+            assert isinstance(paths, dict)
+            legacy_path = paths["/billing/legacy"]
+            assert isinstance(legacy_path, dict)
+            self.assertTrue(legacy_path["get"]["deprecated"])
 
             # Idempotency-Key replays cached response on duplicate POST
             c1 = await client.post("/billing/charge", headers={"idempotency-key": "k1"})

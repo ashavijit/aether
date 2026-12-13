@@ -19,7 +19,7 @@ class ASGIAdapterTests(unittest.IsolatedAsyncioTestCase):
     async def test_lifespan_manages_application(self) -> None:
         app = Application.create(EmptyModule)
         adapter = ASGIAdapter(app)
-        messages = [
+        messages: list[dict[str, object]] = [
             {"type": "lifespan.startup"},
             {"type": "lifespan.shutdown"},
         ]
@@ -52,4 +52,6 @@ class ASGIAdapterTests(unittest.IsolatedAsyncioTestCase):
         await adapter({"type": "http", "method": "GET", "path": "/"}, receive, send)
 
         self.assertEqual(sent[0]["status"], 404)
-        self.assertEqual(json.loads(sent[1]["body"]), {"detail": "Not Found"})
+        body = sent[1]["body"]
+        assert isinstance(body, (bytes, bytearray, str))
+        self.assertEqual(json.loads(body), {"detail": "Not Found"})

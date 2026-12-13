@@ -4,10 +4,14 @@
 
 from __future__ import annotations
 
+from typing import TypeVar, overload
+
 from aether_core import Application
-from aether_di import Provider
+from aether_di import Provider, Token
 
 from aether_testing.http import TestHttpClient
+
+T = TypeVar("T")
 
 
 class TestApplication:
@@ -103,6 +107,18 @@ class TestApplication:
         if self._application is not None:
             await self._application.close()
             self._application = None
+
+    @overload
+    async def resolve(self, token: type[T]) -> T:
+        """Resolve a class provider from the active test application."""
+
+    @overload
+    async def resolve(self, token: Token[T]) -> T:
+        """Resolve a typed ``Token`` from the active test application."""
+
+    @overload
+    async def resolve(self, token: object) -> object:
+        """Resolve an arbitrary token from the active test application."""
 
     async def resolve(self, token: object) -> object:
         """Resolve a provider from the active test application."""

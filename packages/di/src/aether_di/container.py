@@ -8,7 +8,14 @@ import inspect
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Annotated, TypeVar, cast, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    TypeVar,
+    get_args,
+    get_origin,
+    get_type_hints,
+    overload,
+)
 
 from aether_di.exceptions import (
     CircularDependencyError,
@@ -19,7 +26,7 @@ from aether_di.exceptions import (
 )
 from aether_di.graph import Binding, ModuleSpec, ProviderGraph
 from aether_di.providers import _MISSING, Provider, Scope, provider_scope
-from aether_di.tokens import ForwardRef, Inject, Optional
+from aether_di.tokens import ForwardRef, Inject, Optional, Token
 
 T = TypeVar("T")
 _BindingKey = tuple[type, object]
@@ -88,15 +95,39 @@ class Container:
                 )
             await self._validate_binding(dependency, next_path)
 
-    async def resolve(self, token: object) -> T:
+    @overload
+    async def resolve(self, token: type[T]) -> T:
+        """Resolve a class provider from the root module's visibility context."""
+
+    @overload
+    async def resolve(self, token: Token[T]) -> T:
+        """Resolve a typed ``Token`` from the root module's visibility context."""
+
+    @overload
+    async def resolve(self, token: object) -> object:
+        """Resolve an arbitrary token from the root module's visibility context."""
+
+    async def resolve(self, token: object) -> object:
         """Resolve a token from the root module's visibility context."""
         return await self.resolve_in_module(token, self.root_module)
 
-    async def resolve_in_module(self, token: object, module: type) -> T:
+    @overload
+    async def resolve_in_module(self, token: type[T], module: type) -> T:
+        """Resolve a class provider as though requested by ``module``."""
+
+    @overload
+    async def resolve_in_module(self, token: Token[T], module: type) -> T:
+        """Resolve a typed ``Token`` as though requested by ``module``."""
+
+    @overload
+    async def resolve_in_module(self, token: object, module: type) -> object:
+        """Resolve an arbitrary token as though requested by ``module``."""
+
+    async def resolve_in_module(self, token: object, module: type) -> object:
         """Resolve a token as though requested by the given module."""
         self._ensure_open()
         binding = self.graph.lookup(token, module)
-        return cast(T, await self._resolve_binding(binding, []))
+        return await self._resolve_binding(binding, [])
 
     def resolve_in_module_sync(self, token: object, module: type) -> object:
         """Synchronously return an already-initialized singleton in ``module``."""

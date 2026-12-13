@@ -19,6 +19,7 @@ from aether_http import (
     Param,
     Post,
     Query,
+    Request,
     Response,
     UseFilters,
     UseGuards,
@@ -76,7 +77,7 @@ class UsersController:
 class AllowGuard:
     """Allow this test route only when the configured API key is present."""
 
-    async def can_activate(self, request: object) -> bool:
+    async def can_activate(self, request: Request) -> bool:
         """Check the test API key header."""
         return request.headers.get("x-api-key") == "secret"
 
@@ -182,11 +183,13 @@ class RoutedHTTPTests(unittest.IsolatedAsyncioTestCase):
         await adapter(scope, receive, send)
         response_start = sent[0]
         response_body = sent[1]
-        return (
-            int(response_start["status"]),
-            response_body["body"],  # type: ignore[return-value]
-            dict(response_start["headers"]),  # type: ignore[arg-type]
-        )
+        status_val = response_start["status"]
+        body_val = response_body["body"]
+        headers_val = response_start["headers"]
+        assert isinstance(status_val, int)
+        assert isinstance(body_val, bytes)
+        assert isinstance(headers_val, list)
+        return status_val, body_val, dict(headers_val)
 
     async def test_controller_routes_bind_typed_parameters_and_json_body(self) -> None:
         adapter = ASGIAdapter(Application.create(UsersModule))
@@ -259,7 +262,9 @@ class RoutedHTTPTests(unittest.IsolatedAsyncioTestCase):
             receive,
             send,
         )
-        self.assertEqual(json.loads(sent[1]["body"]), {"data": {"message": "ok"}})
+        raw_body = sent[1]["body"]
+        assert isinstance(raw_body, (bytes, bytearray, str))
+        self.assertEqual(json.loads(raw_body), {"data": {"message": "ok"}})
 
         status, body, _ = await self._request(adapter, path="/pipeline/missing")
         self.assertEqual(status, 404)

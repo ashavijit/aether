@@ -218,8 +218,12 @@ class Router:
                     route_metadata = getattr(function, "__aether_route__", None)
                     if not isinstance(route_metadata, RouteMetadata):
                         continue
-                    method_versions = tuple(getattr(function, "__aether_version__", ()))
-                    effective_versions = method_versions or class_versions
+                    method_versions: tuple[str, ...] = tuple(
+                        str(v) for v in getattr(function, "__aether_version__", ())
+                    )
+                    effective_versions: tuple[str, ...] = (
+                        method_versions or class_versions
+                    )
                     parameters = _compile_parameters(
                         function,
                         _compile_path(

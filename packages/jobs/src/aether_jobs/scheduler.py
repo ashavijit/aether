@@ -9,7 +9,7 @@ import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from aether_core import DynamicModule, Module
 from aether_di import Provider
@@ -110,11 +110,15 @@ class SchedulerService:
                 continue
             seconds = getattr(member, _INTERVAL_ATTR, None)
             if isinstance(seconds, (int, float)):
-                self.add_interval(f"{prefix}.{attr_name}", float(seconds), member)
+                self.add_interval(
+                    f"{prefix}.{attr_name}", float(seconds), cast(JobCallable, member)
+                )
                 continue
             cron_expr = getattr(member, _CRON_ATTR, None)
             if isinstance(cron_expr, str):
-                self.add_cron(f"{prefix}.{attr_name}", cron_expr, member)
+                self.add_cron(
+                    f"{prefix}.{attr_name}", cron_expr, cast(JobCallable, member)
+                )
 
     async def on_application_bootstrap(self) -> None:
         """Start all registered interval tasks after modules initialize."""
