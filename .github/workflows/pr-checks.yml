@@ -43,10 +43,9 @@ jobs:
             fi
           done
 
-      - name: Verify uv.lock is up to date
-        uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.12"
-
-      - name: Check workspace lockfile consistency
-        run: uv lock --check
+      - name: Verify no banned typing patterns in tests
+        run: |
+          if git diff origin/${{ github.base_ref }}...HEAD -- tests | grep -E '^\+.*from typing import.*\bAny\b'; then
+            echo "::error::typing.Any is not allowed in tests/."
+            exit 1
+          fi

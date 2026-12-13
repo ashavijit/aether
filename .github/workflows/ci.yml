@@ -40,6 +40,8 @@ jobs:
           uv run coverage report --omit="*/tests/*,*/__pycache__/*" --fail-under=90
 
       - name: Verify CLI commands against modular_api example
+        env:
+          PYTHONPATH: .
         run: |
           uv run aether --config examples/modular_api/aether.config.json config-check
           uv run aether --config examples/modular_api/aether.config.json doctor
