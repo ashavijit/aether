@@ -174,11 +174,35 @@ def _coerce_value(value: object, annotation: object, name: str) -> object:
         raise RequestValidationError(f"Invalid value for {name!r}: {error}") from error
 
 
+class TrimPipe:
+    """Pipe that strips leading and trailing whitespace from string arguments."""
+
+    def transform(self, value: object, metadata: ArgumentMetadata) -> object:
+        """Return ``value.strip()`` for strings, leaving non-strings unchanged."""
+        del metadata
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class LowercasePipe:
+    """Pipe that normalizes string arguments to lowercase."""
+
+    def transform(self, value: object, metadata: ArgumentMetadata) -> object:
+        """Return ``value.lower()`` for strings, leaving non-strings unchanged."""
+        del metadata
+        if isinstance(value, str):
+            return value.lower()
+        return value
+
+
 __all__ = [
     "ArgumentMetadata",
     "DefaultValuePipe",
+    "LowercasePipe",
     "ParseBoolPipe",
     "ParseIntPipe",
     "PipeTransform",
+    "TrimPipe",
     "ValidationPipe",
 ]

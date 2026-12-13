@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 from collections.abc import AsyncIterator
 from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
+from pathlib import Path
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +123,52 @@ def _json_default(value: object) -> object:
     raise TypeError(f"Value of type {type(value).__name__} is not JSON serializable")
 
 
+def FileResponse(
+    path: str | Path,
+    *,
+    filename: str | None = None,
+    media_type: str | None = None,
+    status_code: int = 200,
+    headers: tuple[tuple[bytes, bytes], ...] = (),
+) -> Response:
+    """Read a local file and return an HTTP response with inferred MIME type.
+
+    Args:
+        path: Filesystem path to the file to serve.
+        filename: Optional download filename for ``Content-Disposition: attachment``.
+        media_type: Explicit MIME type override; inferred from path if omitted.
+        status_code: HTTP status code (defaults to ``200``).
+        headers: Additional response headers.
+
+    Returns:
+        An HTTP ``Response`` containing the file bytes and content headers.
+    """
+    resolved = Path(path)
+    if not resolved.is_file():
+        raise FileNotFoundError(f"File not found: {resolved}")
+    guessed_type, _ = mimetypes.guess_type(str(resolved))
+    resolved_type = media_type or guessed_type or "application/octet-stream"
+    response_headers: list[tuple[bytes, bytes]] = [
+        (b"content-type", resolved_type.encode("latin-1")),
+    ]
+    if filename is not None:
+        safe_name = filename.replace('"', "")
+        response_headers.append(
+            (
+                b"content-disposition",
+                f'attachment; filename="{safe_name}"'.encode("latin-1"),
+            )
+        )
+    response_headers.extend(headers)
+    return Response(
+        body=resolved.read_bytes(),
+        status_code=status_code,
+        headers=tuple(response_headers),
+    )
+
+
 __all__ = [
+    "FileResponse",
     "JSONResponse",
     "RedirectResponse",
     "Response",

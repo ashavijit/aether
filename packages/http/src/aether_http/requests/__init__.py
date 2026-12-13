@@ -40,6 +40,13 @@ class Body:
 
 
 @dataclass(frozen=True, slots=True)
+class Form:
+    """Bind a handler argument from a URL-encoded form request body."""
+
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Cookies:
     """Bind a handler argument from a parsed HTTP ``Cookie`` header."""
 
@@ -56,6 +63,8 @@ class Request:
     state: dict[str, object] = field(default_factory=dict)
     _json_loaded: bool = field(default=False, init=False, repr=False)
     _json_value: object = field(default=None, init=False, repr=False)
+    _form_loaded: bool = field(default=False, init=False, repr=False)
+    _form_value: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     @property
     def method(self) -> str:
@@ -126,5 +135,19 @@ class Request:
             self._json_loaded = True
         return self._json_value
 
+    async def form(self) -> dict[str, str]:
+        """Parse and cache a URL-encoded form body (HTTP 400 on invalid UTF-8)."""
+        if not self._form_loaded:
+            try:
+                decoded = self.body.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise HTTPException(
+                    400, "Form request body must be valid UTF-8"
+                ) from error
+            parsed = parse_qs(decoded, keep_blank_values=True)
+            self._form_value = {key: values[-1] for key, values in parsed.items()}
+            self._form_loaded = True
+        return dict(self._form_value)
 
-__all__ = ["Body", "Cookies", "Header", "Param", "Query", "Request"]
+
+__all__ = ["Body", "Cookies", "Form", "Header", "Param", "Query", "Request"]

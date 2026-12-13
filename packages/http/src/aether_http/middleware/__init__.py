@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import logging
 import mimetypes
 import time
@@ -44,12 +45,16 @@ class CORSMiddleware:
         ),
         allow_headers: Sequence[str] = ("*",),
         allow_credentials: bool = False,
+        expose_headers: Sequence[str] = (),
+        max_age: int | None = None,
     ) -> None:
-        """Configure allowed origins, methods, headers, and credentials."""
+        """Configure origins, methods, headers, credentials, and cache max age."""
         self.allow_origins = tuple(allow_origins)
         self.allow_methods = ", ".join(allow_methods)
         self.allow_headers = ", ".join(allow_headers)
         self.allow_credentials = allow_credentials
+        self.expose_headers = ", ".join(expose_headers)
+        self.max_age = max_age
 
     async def handle(
         self,
@@ -91,6 +96,17 @@ class CORSMiddleware:
         ]
         if self.allow_credentials:
             headers.append((b"access-control-allow-credentials", b"true"))
+        if self.expose_headers:
+            headers.append(
+                (
+                    b"access-control-expose-headers",
+                    self.expose_headers.encode("latin-1"),
+                )
+            )
+        if self.max_age is not None:
+            headers.append(
+                (b"access-control-max-age", str(self.max_age).encode("latin-1"))
+            )
         return tuple(headers)
 
 
@@ -236,9 +252,46 @@ class StaticFilesMiddleware:
         )
 
 
+class ETagMiddleware:
+    """Attach SHA-256 ``ETag`` headers and honor ``If-None-Match`` with HTTP 304."""
+
+    async def handle(
+        self,
+        request: Request,
+        next_handler: NextMiddleware,
+    ) -> Response | StreamingResponse:
+        """Compute ``ETag`` for ``GET``/``HEAD`` 2xx responses and handle 304 checks."""
+        result = await next_handler()
+        if isinstance(result, StreamingResponse):
+            return result
+        if not isinstance(result, Response):
+            return Response(status_code=200)
+        if request.method not in {"GET", "HEAD"} or not (
+            200 <= result.status_code < 300
+        ):
+            return result
+        etag = f'"{hashlib.sha256(result.body).hexdigest()[:32]}"'
+        etag_bytes = etag.encode("latin-1")
+        if_none_match = request.headers.get("if-none-match")
+        if if_none_match is not None and (
+            if_none_match.strip() == etag or if_none_match.strip() == "*"
+        ):
+            return Response(
+                body=b"",
+                status_code=304,
+                headers=(*result.headers, (b"etag", etag_bytes)),
+            )
+        return Response(
+            body=result.body,
+            status_code=result.status_code,
+            headers=(*result.headers, (b"etag", etag_bytes)),
+        )
+
+
 __all__ = [
     "CORSMiddleware",
     "CompressionMiddleware",
+    "ETagMiddleware",
     "HTTPMiddleware",
     "LoggingMiddleware",
     "NextMiddleware",
