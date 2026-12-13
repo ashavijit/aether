@@ -36,36 +36,38 @@ jobs:
           cargo clippy --manifest-path packages/native/Cargo.toml --all-targets -- -D warnings
 
       - name: Build aether-native Rust extension
-        run: uv run --with maturin maturin develop --manifest-path packages/native/Cargo.toml --release
+        run: |
+          uv pip install maturin
+          .venv/bin/maturin develop --manifest-path packages/native/Cargo.toml --release
 
       - name: Check formatting with Ruff
-        run: uv run ruff format --check packages tests examples scripts benchmarks
+        run: uv run --no-sync ruff format --check packages tests examples scripts benchmarks
 
       - name: Lint with Ruff
-        run: uv run ruff check packages tests examples scripts benchmarks
+        run: uv run --no-sync ruff check packages tests examples scripts benchmarks
 
       - name: Type-check with mypy
-        run: uv run mypy
+        run: uv run --no-sync mypy
 
       - name: Run unit, architecture, and E2E tests with >= 90% branch coverage
         run: |
-          uv run coverage run --branch --source=packages -m unittest discover -s tests -t . -v
-          uv run coverage report --omit="*/tests/*,*/__pycache__/*" --fail-under=90
+          uv run --no-sync coverage run --branch --source=packages -m unittest discover -s tests -t . -v
+          uv run --no-sync coverage report --omit="*/tests/*,*/__pycache__/*" --fail-under=90
 
       - name: Verify CLI commands against modular_api example
         env:
           PYTHONPATH: .
         run: |
-          uv run aether --config examples/modular_api/aether.config.json config-check
-          uv run aether --config examples/modular_api/aether.config.json doctor
-          uv run aether --config examples/modular_api/aether.config.json inspect routes
-          uv run aether --config examples/modular_api/aether.config.json repl --debug
+          uv run --no-sync aether --config examples/modular_api/aether.config.json config-check
+          uv run --no-sync aether --config examples/modular_api/aether.config.json doctor
+          uv run --no-sync aether --config examples/modular_api/aether.config.json inspect routes
+          uv run --no-sync aether --config examples/modular_api/aether.config.json repl --debug
 
       - name: Smoke-test framework comparison benchmark
-        run: uv run python benchmarks/framework_comparison.py --iterations 50
+        run: uv run --no-sync python benchmarks/framework_comparison.py --iterations 50
 
       - name: Smoke-test benchmark
-        run: uv run python benchmarks/di_and_http_bench.py --smoke
+        run: uv run --no-sync python benchmarks/di_and_http_bench.py --smoke
 
       - name: Build all workspace distributions
         if: matrix.python-version == '3.12'
