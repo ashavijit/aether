@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Aether contributors.
-# Version: 0.1.0
-"""Nest/BullMQ-style async job queues with retries and dead-letter handling."""
+# Version: 0.1.1
+"""Nest/BullMQ-style async job queues with pluggable backends and concurrency."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import asyncio
 import contextlib
 import inspect
 import uuid
-from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -20,6 +19,8 @@ from aether_core import (
     OnApplicationShutdown,
 )
 from aether_di import Injectable, Provider
+
+from aether_jobs.backends import InMemoryQueueBackend, QueueBackend
 
 _PROCESSOR_ATTR = "__aether_queue_processor__"
 _PROCESS_ATTR = "__aether_queue_process__"
@@ -74,17 +75,33 @@ def Process[F: Callable[..., object]](job_name: str = "*") -> Callable[[F], F]:
 
 @Injectable()
 class QueueService(OnApplicationBootstrap, OnApplicationShutdown):
-    """In-memory async job queue supporting retries, backoff, and dead letters."""
+    """Async job queue supporting pluggable backends, retries, and concurrency."""
 
-    def __init__(self, *, retry_delay: float = 0.01) -> None:
-        """Initialize empty queue storage and handler registry."""
+    def __init__(
+        self,
+        *,
+        retry_delay: float = 0.01,
+        backend: QueueBackend | None = None,
+        concurrency: int = 1,
+    ) -> None:
+        """Initialize queue service with optional ``backend`` and ``concurrency``."""
+        if concurrency < 1:
+            raise ValueError("concurrency must be at least 1")
         self.retry_delay = retry_delay
-        self._queues: dict[str, deque[Job]] = {}
-        self._dead_letters: dict[str, list[Job]] = {}
+        self.concurrency = concurrency
+        self._backend: QueueBackend = (
+            backend if backend is not None else InMemoryQueueBackend()
+        )
+        self._dead_letter_cache: dict[str, list[Job]] = {}
         self._handlers: dict[tuple[str, str], Callable[[Job], object]] = {}
         self._workers: list[asyncio.Task[None]] = []
         self._wakeup: dict[str, asyncio.Event] = {}
         self._running = False
+
+    @property
+    def backend(self) -> QueueBackend:
+        """Return the configured ``QueueBackend`` instance."""
+        return self._backend
 
     def register_processor(self, instance: object) -> None:
         """Discover ``@Process`` methods on a ``@Processor`` instance."""
@@ -107,7 +124,7 @@ class QueueService(OnApplicationBootstrap, OnApplicationShutdown):
         *,
         max_attempts: int = 3,
     ) -> Job:
-        """Push a new job onto ``queue`` and wake up any active worker."""
+        """Push a new job onto ``queue`` and wake up active worker tasks."""
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
         job = Job(
@@ -117,7 +134,7 @@ class QueueService(OnApplicationBootstrap, OnApplicationShutdown):
             payload=payload,
             max_attempts=max_attempts,
         )
-        self._queues.setdefault(queue, deque()).append(job)
+        await self._backend.push(queue, job)
         event = self._wakeup.get(queue)
         if event is not None:
             event.set()
@@ -125,17 +142,16 @@ class QueueService(OnApplicationBootstrap, OnApplicationShutdown):
 
     async def process_next(self, queue: str) -> Job | None:
         """Pop and execute the next job in ``queue``, retrying or dead-lettering."""
-        items = self._queues.get(queue)
-        if not items:
+        job = await self._backend.pop(queue)
+        if job is None:
             return None
-        job = items.popleft()
         handler = self._handlers.get((queue, job.name)) or self._handlers.get(
             (queue, "*")
         )
         if handler is None:
             job.status = JobStatus.DEAD_LETTER
             job.error = f"No handler registered for {queue}:{job.name}"
-            self._dead_letters.setdefault(queue, []).append(job)
+            await self._record_dead_letter(queue, job)
             return job
         job.status = JobStatus.ACTIVE
         job.attempts += 1
@@ -151,36 +167,51 @@ class QueueService(OnApplicationBootstrap, OnApplicationShutdown):
             if job.attempts < job.max_attempts:
                 job.status = JobStatus.FAILED
                 await asyncio.sleep(self.retry_delay)
-                items.append(job)
+                await self._backend.push(queue, job)
+                event = self._wakeup.get(queue)
+                if event is not None:
+                    event.set()
             else:
                 job.status = JobStatus.DEAD_LETTER
-                self._dead_letters.setdefault(queue, []).append(job)
+                await self._record_dead_letter(queue, job)
         return job
 
     async def drain(self, queue: str) -> list[Job]:
         """Process all currently queued jobs (including retries) in ``queue``."""
         processed: list[Job] = []
-        while self._queues.get(queue):
+        while await self._backend.size(queue) > 0:
             job = await self.process_next(queue)
             if job is not None:
                 processed.append(job)
         return processed
 
     def dead_letters(self, queue: str) -> list[Job]:
-        """Return all dead-lettered jobs recorded for ``queue``."""
-        return list(self._dead_letters.get(queue, ()))
+        """Return dead-lettered jobs recorded for ``queue`` (sync helper)."""
+        sync_fn = getattr(self._backend, "dead_letters_sync", None)
+        if callable(sync_fn):
+            result = sync_fn(queue)
+            if isinstance(result, list):
+                return list(result)
+        return list(self._dead_letter_cache.get(queue, ()))
+
+    async def dead_letters_async(self, queue: str) -> list[Job]:
+        """Return dead-lettered jobs from the configured backend asynchronously."""
+        return await self._backend.dead_letters(queue)
 
     async def on_application_bootstrap(self) -> None:
-        """Start background worker tasks for all registered queues."""
+        """Start ``concurrency`` worker tasks for each registered queue."""
         self._running = True
         queues = {queue for queue, _ in self._handlers}
         for queue in queues:
             event = asyncio.Event()
             self._wakeup[queue] = event
-            self._workers.append(asyncio.create_task(self._worker_loop(queue, event)))
+            for _ in range(self.concurrency):
+                self._workers.append(
+                    asyncio.create_task(self._worker_loop(queue, event))
+                )
 
     async def on_application_shutdown(self) -> None:
-        """Stop all background queue worker tasks cleanly."""
+        """Stop all background queue worker tasks and close backend resources."""
         self._running = False
         for event in self._wakeup.values():
             event.set()
@@ -189,13 +220,18 @@ class QueueService(OnApplicationBootstrap, OnApplicationShutdown):
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         self._workers.clear()
+        await self._backend.close()
+
+    async def _record_dead_letter(self, queue: str, job: Job) -> None:
+        self._dead_letter_cache.setdefault(queue, []).append(job)
+        await self._backend.add_dead_letter(queue, job)
 
     async def _worker_loop(self, queue: str, event: asyncio.Event) -> None:
         while self._running:
-            while self._queues.get(queue) and self._running:
+            while await self._backend.size(queue) > 0 and self._running:
                 await self.process_next(queue)
             event.clear()
-            if not self._queues.get(queue) and self._running:
+            if await self._backend.size(queue) == 0 and self._running:
                 await event.wait()
 
 
@@ -209,12 +245,18 @@ class QueueModule:
         *,
         processors: Sequence[type] = (),
         retry_delay: float = 0.01,
+        backend: QueueBackend | None = None,
+        concurrency: int = 1,
     ) -> DynamicModule:
-        """Configure ``QueueService`` and register all ``processors``."""
+        """Configure ``QueueService`` with optional ``backend`` and ``concurrency``."""
         processor_types = tuple(processors)
 
         def create_queue_service(*instances: object) -> QueueService:
-            service = QueueService(retry_delay=retry_delay)
+            service = QueueService(
+                retry_delay=retry_delay,
+                backend=backend,
+                concurrency=concurrency,
+            )
             for instance in instances:
                 service.register_processor(instance)
             return service
