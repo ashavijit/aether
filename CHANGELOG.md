@@ -86,6 +86,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- chore(release): bump version to 0.1.2 (`4aede42`)
 - feat(jobs): add customizable atomic Lua scripts to RedisQueueBackend (`740e34d`)
 - feat(http): add stdlib HS256 JWT auth, scrypt password hashing, JwtAuthGuard & @Public() (#7) (`a24dbae`)
 - CI: Add aether-native prebuilt wheels matrix & PyPI OIDC Trusted Publishing (#6) (`22508e1`)
