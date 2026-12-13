@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Aether contributors.
-# Version: 0.1.0
+# Version: 0.1.1
 name: Publish to PyPI
 
 on:
@@ -10,9 +10,15 @@ on:
         required: false
         default: "main"
         type: string
+      use_oidc:
+        description: "Use PyPI Trusted Publishing (OIDC) instead of PYPI_API_TOKEN"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   publish-pypi:
@@ -40,7 +46,15 @@ jobs:
           uv run python scripts/build_single_package.py
           ls -la dist
 
-      - name: Publish distributions to PyPI
+      - name: Publish to PyPI via Trusted Publishing (OIDC)
+        if: ${{ inputs.use_oidc == true }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+          packages-dir: dist/
+
+      - name: Publish to PyPI via API token
+        if: ${{ inputs.use_oidc != true }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
