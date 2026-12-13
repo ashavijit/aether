@@ -60,3 +60,14 @@ jobs:
           password: ${{ secrets.PYPI_API_TOKEN }}
           skip-existing: true
           packages-dir: dist/
+
+      - name: Notify aether-docs of new release
+        if: ${{ secrets.DOCS_REPO_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_REPO_TOKEN }}
+        run: |
+          VERSION=$(python3 -c "import re, pathlib; print(re.search(r'\"([^\"]+)\"', pathlib.Path('packages/aether/src/aether/__init__.py').read_text().split('__version__')[1]).group(1))")
+          gh api repos/ashavijit/aether-docs/dispatches \
+            -f event_type=aether-released \
+            -f "client_payload[version]=$VERSION"
+          echo "Dispatched aether-released for v${VERSION} to ashavijit/aether-docs."
