@@ -272,3 +272,73 @@ class NativeHttpEngineE2ETests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaises(TypeError):
             _run_native(not_adapter_cfg)
+
+    async def test_rust_http_server_and_native_router(self) -> None:
+        try:
+            import aether_native
+        except ImportError:
+            self.skipTest("aether_native Rust extension not built")
+
+        from aether_http import RustHttpServer
+
+        native_router = aether_native.NativeRouter()
+        native_router.add_route("GET", "/users/{id}", 1)
+        matched = native_router.match_route("GET", "/users/42")
+        self.assertIsNotNone(matched)
+        assert matched is not None
+        self.assertEqual(matched[0], 1)
+        self.assertEqual(dict(matched[1]), {"id": "42"})
+        self.assertIsNone(native_router.match_route("GET", "/missing"))
+
+        @Controller("/")
+        class RustController:
+            @Get("/ping")
+            async def ping(self) -> dict[str, bool]:
+                return {"rust": True}
+
+            @Post("/echo")
+            async def echo(
+                self, payload: Annotated[_EchoPayload, Body()]
+            ) -> dict[str, str]:
+                return {"echo": payload.message}
+
+        @Module(controllers=[RustController])
+        class RustModule:
+            pass
+
+        server = RustHttpServer(
+            ASGIAdapter(Application(RustModule)), host="127.0.0.1", port=0
+        )
+        await server.start()
+        try:
+            reader, writer = await asyncio.open_connection(
+                "127.0.0.1", server.bound_port
+            )
+            try:
+                writer.write(b"GET /ping HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                await writer.drain()
+                raw_get = await reader.readuntil(b"}")
+                self.assertIn(b"HTTP/1.1 200 OK", raw_get)
+                self.assertIn(b"true", raw_get)
+
+                post_body = b'{"message":"tokio"}'
+                writer.write(
+                    b"POST /echo HTTP/1.1\r\n"
+                    b"Host: localhost\r\n"
+                    b"Connection: close\r\n"
+                    + f"Content-Length: {len(post_body)}\r\n\r\n".encode("ascii")
+                    + post_body
+                )
+                await writer.drain()
+                raw_post = await reader.read()
+                self.assertIn(b"HTTP/1.1 201 Created", raw_post)
+                self.assertIn(b"tokio", raw_post)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        finally:
+            await server.close()
+
+        parser = make_parser()
+        args = parser.parse_args(["start", "--engine", "rust"])
+        self.assertEqual(args.engine, "rust")

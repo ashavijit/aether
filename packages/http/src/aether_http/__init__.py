@@ -127,7 +127,13 @@ from aether_http.responses import (
     StreamingResponse,
     TextResponse,
 )
-from aether_http.server import AetherHttpProtocol, AetherHttpServer, serve_http
+from aether_http.server import (
+    AetherHttpProtocol,
+    AetherHttpServer,
+    RustHttpServer,
+    serve_http,
+    serve_rust_http,
+)
 from aether_http.websockets import (
     SubscribeMessage,
     WebSocketGateway,
@@ -224,6 +230,7 @@ __all__ = [
     "RequirePermissions",
     "Response",
     "ResponseHeader",
+    "RustHttpServer",
     "SSEResponse",
     "SecurityHeadersMiddleware",
     "ServerSentEvent",
@@ -248,4 +255,5 @@ __all__ = [
     "WebSocketSession",
     "create_param_decorator",
     "serve_http",
+    "serve_rust_http",
 ]

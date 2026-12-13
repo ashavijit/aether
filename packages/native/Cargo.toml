@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+[package]
+name = "aether_native"
+version = "0.1.0"
+edition = "2021"
+description = "Optional Rust Tokio + Hyper + Matchit HTTP engine for Aether"
+license = "MIT"
+
+[lib]
+name = "_aether_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+matchit = "0.8"
+pyo3 = { version = "0.23", features = ["extension-module"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "macros"] }

@@ -27,12 +27,13 @@ class PublicMetadataTests(unittest.TestCase):
             ".ruff_cache",
             ".pytest_cache",
             "__pycache__",
+            "target",
         }
         files = [
             path
             for path in ROOT.rglob("*")
             if path.is_file()
-            and path.name not in {"uv.lock", "settings.json"}
+            and path.name not in {"Cargo.lock", "settings.json", "uv.lock"}
             and not any(part in ignored_dirs for part in path.parts)
             and path.suffix in extensions
         ]

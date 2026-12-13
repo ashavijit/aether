@@ -79,7 +79,7 @@ def make_parser() -> argparse.ArgumentParser:
         srv = commands.add_parser(name, help=f"run the configured app ({name})")
         srv.add_argument(
             "--engine",
-            choices=("uvicorn", "native"),
+            choices=("uvicorn", "native", "rust"),
             default="uvicorn",
             help="HTTP server engine (default: uvicorn)",
         )
