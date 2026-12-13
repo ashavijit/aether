@@ -15,7 +15,9 @@ from aether_http import (
     ASGIAdapter,
     Body,
     Controller,
+    Form,
     Get,
+    Header,
     Param,
     Post,
     Query,
@@ -389,5 +391,160 @@ class NativeHttpEngineE2ETests(unittest.IsolatedAsyncioTestCase):
             finally:
                 writer.close()
                 await writer.wait_closed()
+        finally:
+            await server.close()
+
+    async def test_rust_http_server_zero_asyncio_sync_fast_path(self) -> None:
+        try:
+            import aether_native  # noqa: F401
+        except ImportError:
+            self.skipTest("aether_native Rust extension not built")
+
+        from aether_http import RustHttpServer
+
+        @Controller("/sync")
+        class SyncController:
+            @Get("/ping")
+            def ping(self) -> dict[str, bool]:
+                return {"sync": True}
+
+            @Get("/items/{item_id}")
+            def item(
+                self,
+                item_id: Annotated[int, Param()],
+                tag: Annotated[str, Query()] = "default",
+                req_id: Annotated[str, Header("x-req-id")] = "none",
+                multi: Annotated[list[str] | None, Query()] = None,
+            ) -> dict[str, object]:
+                return {
+                    "id": item_id,
+                    "tag": tag,
+                    "req_id": req_id,
+                    "multi": multi or [],
+                }
+
+            @Post("/echo")
+            def echo(self, payload: Annotated[_EchoPayload, Body()]) -> dict[str, str]:
+                return {"echo": payload.message}
+
+            @Get("/crash")
+            def crash(self) -> dict[str, str]:
+                raise RuntimeError("boom")
+
+        @Module(controllers=[SyncController])
+        class SyncModule:
+            pass
+
+        adapter = ASGIAdapter(Application(SyncModule))
+        server = RustHttpServer(adapter, host="127.0.0.1", port=0)
+        await server.start()
+        try:
+            self.assertTrue(adapter.supports_sync_fast_path)
+            reader, writer = await asyncio.open_connection(
+                "127.0.0.1", server.bound_port
+            )
+            try:
+                writer.write(b"GET /sync/ping HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                await writer.drain()
+                raw1 = await reader.readuntil(b"}")
+                self.assertIn(b"200 OK", raw1)
+                self.assertIn(b"true", raw1)
+
+                writer.write(
+                    b"GET /sync/items/9?tag=fast HTTP/1.1\r\nHost: localhost\r\n\r\n"
+                )
+                await writer.drain()
+                raw2 = await reader.readuntil(b"}")
+                self.assertIn(b'"fast"', raw2)
+
+                post_body = b'{"message":"no-asyncio"}'
+                writer.write(
+                    b"POST /sync/echo HTTP/1.1\r\nHost: localhost\r\n"
+                    b"Connection: close\r\n"
+                    + f"Content-Length: {len(post_body)}\r\n\r\n".encode("ascii")
+                    + post_body
+                )
+                await writer.drain()
+                raw3 = await reader.read()
+                self.assertIn(b"201 Created", raw3)
+                self.assertIn(b"no-asyncio", raw3)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+            # Direct handle_sync branch coverage (400, 404, 422, 500, headers, query)
+            s_ok, _, b_ok = adapter.handle_sync(
+                "GET",
+                "/sync/items/9",
+                query_string=b"tag=ok&multi=a&multi=b",
+                headers=((b"x-req-id", b"r1"),),
+            )
+            self.assertEqual(s_ok, 200)
+            self.assertIn(b"ok", b_ok)
+            self.assertIn(b"r1", b_ok)
+            s_400, _, _ = adapter.handle_sync("POST", "/sync/echo", body=b"{bad")
+            self.assertEqual(s_400, 400)
+            s_422, _, _ = adapter.handle_sync("POST", "/sync/echo", body=b"{}")
+            self.assertEqual(s_422, 422)
+            s_404, _, _ = adapter.handle_sync("GET", "/sync/missing")
+            self.assertEqual(s_404, 404)
+            s_500, _, _ = adapter.handle_sync("GET", "/sync/crash")
+            self.assertEqual(s_500, 500)
+
+            # Unstarted adapter & supports_sync_fast_path False branches
+            from aether_di import Injectable, Scope
+            from aether_di.exceptions import ProviderNotFoundError, ScopeError
+            from aether_http.middleware import RequestIdMiddleware
+
+            @Injectable(scope=Scope.TRANSIENT)
+            class _TransientSvc:
+                pass
+
+            class _AllowGuard:
+                async def can_activate(self, context: object) -> bool:
+                    return True
+
+            @Controller("/extra")
+            class _FormController:
+                @Get("/form")
+                def form_route(self, name: Annotated[str, Form()]) -> dict[str, str]:
+                    return {"name": name}
+
+            @Module(controllers=[_FormController], providers=[_TransientSvc])
+            class _ExtraModule:
+                pass
+
+            unstarted_app = Application(_ExtraModule)
+            unstarted_adapter = ASGIAdapter(unstarted_app)
+            self.assertFalse(unstarted_adapter.supports_sync_fast_path)
+            with self.assertRaises(RuntimeError):
+                unstarted_adapter.handle_sync("GET", "/extra/form")
+
+            await unstarted_app.start()
+            try:
+                await unstarted_adapter._ensure_started()
+                self.assertTrue(unstarted_adapter.supports_sync_fast_path)
+                # Unsupported Form param source in _bind_parameters_sync -> 500
+                s_form, _, _ = unstarted_adapter.handle_sync("GET", "/extra/form")
+                self.assertEqual(s_form, 500)
+
+                unstarted_adapter.use_global_guards(_AllowGuard())
+                self.assertFalse(unstarted_adapter.supports_sync_fast_path)
+
+                mw_adapter = ASGIAdapter(unstarted_app)
+                await mw_adapter._ensure_started()
+                mw_adapter.use(RequestIdMiddleware())
+                self.assertFalse(mw_adapter.supports_sync_fast_path)
+
+                with self.assertRaises(ScopeError):
+                    unstarted_app.container.resolve_in_module_sync(
+                        _TransientSvc, _ExtraModule
+                    )
+                with self.assertRaises(ProviderNotFoundError):
+                    unstarted_app.container.resolve_in_module_sync(
+                        RequestIdMiddleware, _ExtraModule
+                    )
+            finally:
+                await unstarted_app.close()
         finally:
             await server.close()

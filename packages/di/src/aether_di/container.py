@@ -98,6 +98,17 @@ class Container:
         binding = self.graph.lookup(token, module)
         return cast(T, await self._resolve_binding(binding, []))
 
+    def resolve_in_module_sync(self, token: object, module: type) -> object:
+        """Synchronously return an already-initialized singleton in ``module``."""
+        self._ensure_open()
+        binding = self.graph.lookup(token, module)
+        key = _key(binding)
+        if key in self._singletons:
+            return self._singletons[key]
+        raise ScopeError(
+            f"Provider {token!r} is not an initialized singleton for sync resolution"
+        )
+
     async def initialize_singletons(self) -> None:
         """Eagerly construct singleton providers in module declaration order."""
         self._ensure_open()

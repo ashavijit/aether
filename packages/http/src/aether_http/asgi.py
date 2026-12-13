@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, is_dataclass
 from enum import Enum
 from typing import Literal, Protocol, Union, get_args, get_origin, get_type_hints
+from urllib.parse import parse_qs
 
 from aether_core import Application, ApplicationState
 from aether_di import ProviderNotFoundError, Scope, Token
@@ -243,6 +244,75 @@ class ASGIAdapter:
             async with self.application.container.request_context():
                 return await _dispatch_response(self._dispatch_with_middleware, request)
         return await _dispatch_response(self._dispatch_with_middleware, request)
+
+    @property
+    def supports_sync_fast_path(self) -> bool:
+        """Return ``True`` when all routes can execute synchronously without asyncio."""
+        if self._router is None or self._has_request_scoped:
+            return False
+        if self._middlewares or self._scoped_middlewares:
+            return False
+        if (
+            self._global_guards
+            or self._global_interceptors
+            or self._global_filters
+            or self._global_pipes
+        ):
+            return False
+        return all(
+            not route.is_coroutine
+            and not route.guards
+            and not route.interceptors
+            and not route.filters
+            and not route.pipes
+            for route in self._router.routes
+        )
+
+    def handle_sync(
+        self,
+        method: str,
+        path: str,
+        *,
+        query_string: bytes = b"",
+        headers: tuple[tuple[bytes, bytes], ...] = (),
+        body: bytes = b"",
+    ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+        """Synchronously dispatch a route without any ``asyncio`` event loop."""
+        router = self._router
+        if router is None:
+            raise RuntimeError("Router not initialized; call _ensure_started() first")
+        try:
+            route, path_params = router.match(method, path)
+            controller: object = self.application.container.resolve_in_module_sync(
+                route.controller, route.module
+            )
+            handler = getattr(controller, route.handler_name)
+            arguments = _bind_parameters_sync(
+                route.parameters,
+                path_params,
+                query_string,
+                headers,
+                body,
+            )
+            result = handler(**arguments)
+            response = _to_response(result, route.metadata.status_code)
+            resp_headers = list(response.headers)
+            if route.response_headers:
+                resp_headers.extend(route.response_headers)
+            return (
+                response.status_code,
+                resp_headers,
+                b"" if method == "HEAD" else response.body,
+            )
+        except HTTPException as error:
+            err_resp = self._format_http_exception(error, path)
+            return err_resp.status_code, list(err_resp.headers), err_resp.body
+        except Exception:
+            logger.exception("Unhandled exception in sync route")
+            err_resp = JSONResponse(
+                {"detail": "Internal Server Error"}, status_code=500
+            )
+            return err_resp.status_code, list(err_resp.headers), err_resp.body
 
     async def _handle_http(
         self,
@@ -699,6 +769,74 @@ class ASGIAdapter:
 
 
 _DEFAULT_VALIDATION_PIPE = ValidationPipe()
+
+
+def _bind_parameters_sync(
+    plans: tuple[ParameterPlan, ...],
+    path_params: dict[str, str],
+    query_string: bytes,
+    headers: tuple[tuple[bytes, bytes], ...],
+    body: bytes,
+) -> dict[str, object]:
+    if not plans:
+        return {}
+    arguments: dict[str, object] = {}
+    parsed_query: dict[str, list[str]] | None = None
+    decoded_headers: dict[str, str] | None = None
+    parsed_json: object = None
+    json_loaded = False
+
+    for plan in plans:
+        if plan.source is ParameterSource.PATH:
+            value: object = path_params.get(plan.source_name)
+        elif plan.source is ParameterSource.QUERY:
+            if parsed_query is None:
+                parsed_query = (
+                    parse_qs(query_string.decode("latin-1"), keep_blank_values=True)
+                    if query_string
+                    else {}
+                )
+            raw_list = parsed_query.get(plan.source_name)
+            if _is_list_annotation(plan.annotation):
+                value = raw_list
+            else:
+                value = raw_list[-1] if raw_list else None
+        elif plan.source is ParameterSource.HEADER:
+            if decoded_headers is None:
+                decoded_headers = {
+                    k.decode("latin-1").lower(): v.decode("latin-1") for k, v in headers
+                }
+            value = decoded_headers.get(plan.source_name)
+        elif plan.source is ParameterSource.BODY:
+            if not json_loaded:
+                try:
+                    parsed_json = json.loads(body)
+                except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                    raise HTTPException(
+                        400, "Request body must contain valid JSON"
+                    ) from error
+                json_loaded = True
+            value = parsed_json
+        else:
+            raise HTTPException(
+                500, f"Sync fast path does not support {plan.source.value!r}"
+            )
+
+        if value is None:
+            if plan.required:
+                raise RequestValidationError(
+                    f"Missing required {plan.source.value} value {plan.source_name!r}"
+                )
+            arguments[plan.name] = plan.default
+            continue
+
+        arg_meta = ArgumentMetadata(
+            type="body" if plan.source is ParameterSource.BODY else "query",
+            metatype=plan.annotation,
+            data=plan.source_name,
+        )
+        arguments[plan.name] = _DEFAULT_VALIDATION_PIPE.transform(value, arg_meta)
+    return arguments
 
 
 async def _bind_parameters(

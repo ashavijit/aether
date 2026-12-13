@@ -28,13 +28,14 @@ Measured in-process via [`framework_comparison.py`](framework_comparison.py) (`3
 
 ## Live TCP HTTP/1.1 Keep-Alive: Pure Python vs Rust (`aether-native`)
 
-Measured over real loopback TCP sockets via [`rust_vs_python_bench.py`](rust_vs_python_bench.py) (`3,000` sequential keep-alive requests + `16` concurrent clients × `100` requests, with `TCP_NODELAY`, zero-copy `PyBytes` headers, and in-server `matchit` routing):
+Measured over real loopback TCP sockets via [`rust_vs_python_bench.py`](rust_vs_python_bench.py) (`3,000` sequential keep-alive requests + `16` concurrent clients × `100` requests, with `TCP_NODELAY`, zero-copy `PyBytes` headers, in-server `matchit` routing, and zero-`asyncio` `start_sync`):
 
 | Engine | Simple GET (1-conn) | JSON POST (1-conn) | 16-Client Conc GET |
 |---|---:|---:|---:|
-| **Aether Python (`AetherHttpServer`)** | 10,396 req/s (p50 81.9µs, p99 282.5µs) | **9,278 req/s** (p50 91.5µs, p99 306.8µs) | 34,493 req/s |
-| **Aether Rust Bridge (`RustHttpServer`)** | 8,848 req/s (p50 102.0µs, p99 233.8µs) | 7,689 req/s (p50 112.9µs, p99 354.2µs) | 18,860 req/s |
-| **Aether Rust Edge (Zero-GIL Static)** | **21,215 req/s** (p50 43.8µs, p99 92.5µs) | n/a | **80,485 req/s** |
+| **Aether Python (`AetherHttpServer`)** | 11,694 req/s (p50 75.7µs, p99 197.2µs) | 10,780 req/s (p50 84.6µs, p99 191.3µs) | 35,126 req/s |
+| **Aether Rust Bridge (`async def`)** | 8,791 req/s (p50 95.3µs, p99 322.2µs) | 9,232 req/s (p50 104.3µs, p99 188.1µs) | 19,870 req/s |
+| **Aether Rust Sync (Zero-`asyncio`)** | **14,620 req/s** (p50 66.1µs, p99 109.3µs) | **11,957 req/s** (p50 75.1µs, p99 219.3µs) | 25,361 req/s |
+| **Aether Rust Edge (Zero-GIL Static)** | **22,077 req/s** (p50 43.3µs, p99 79.5µs) | n/a | **81,074 req/s** |
 
-- **Dynamic Route Lookup (`/bench/items/42`):** Python Segment-Trie `1,448,331 lookups/s` vs Rust `matchit` **`5,041,735 lookups/s`** (**3.5x faster**).
-- **Engineering Insight:** Crossing from Rust Tokio → Python `asyncio` via `call_soon_threadsafe` + `oneshot` adds thread-wakeup overhead compared to single-loop `AetherHttpServer` (`34.5k` vs `18.9k req/s`). Rust delivers its **2x–3.5x** speedup on **zero-GIL work** (static routes, edge caching, routing, and future Rust-native middleware/JSON validation).
+- **Dynamic Route Lookup (`/bench/items/42`):** Python Segment-Trie `1,446,294 lookups/s` vs Rust `matchit` **`5,354,991 lookups/s`** (**3.7x faster**).
+- **Engineering Insight:** Removing `asyncio` on sync `def` routes (`start_sync` + `handle_sync` + `resolve_in_module_sync`) boosts single-connection GET throughput by **66%** (`14,620` vs `8,791 req/s`) and beats pure-Python `AetherHttpServer` (`11,694 req/s`) as well as JSON POST (`11,957` vs `10,780 req/s`), while zero-GIL Rust edge routes hit **`81,074 req/s`**.
