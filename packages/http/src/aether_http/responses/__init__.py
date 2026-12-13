@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
 from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
 
@@ -60,6 +61,56 @@ def RedirectResponse(
     return Response(body=b"", status_code=status_code, headers=response_headers)
 
 
+@dataclass(frozen=True, slots=True)
+class StreamingResponse:
+    """An HTTP response streaming async ``bytes`` chunks over ASGI."""
+
+    content: AsyncIterator[bytes]
+    status_code: int = 200
+    media_type: str = "application/octet-stream"
+    headers: tuple[tuple[bytes, bytes], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ServerSentEvent:
+    """One Server-Sent Event frame emitted by ``SSEResponse``."""
+
+    data: str
+    event: str | None = None
+    id: str | None = None
+
+    def encode(self) -> bytes:
+        """Encode this event into ``text/event-stream`` wire format."""
+        lines: list[str] = []
+        if self.id is not None:
+            lines.append(f"id: {self.id}")
+        if self.event is not None:
+            lines.append(f"event: {self.event}")
+        for part in self.data.splitlines() or [""]:
+            lines.append(f"data: {part}")
+        return ("\n".join(lines) + "\n\n").encode("utf-8")
+
+
+def SSEResponse(
+    events: AsyncIterator[ServerSentEvent],
+    *,
+    status_code: int = 200,
+    headers: tuple[tuple[bytes, bytes], ...] = (),
+) -> StreamingResponse:
+    """Return an ``AsyncIterator[ServerSentEvent]`` as ``text/event-stream``."""
+
+    async def _stream() -> AsyncIterator[bytes]:
+        async for event in events:
+            yield event.encode()
+
+    return StreamingResponse(
+        content=_stream(),
+        status_code=status_code,
+        media_type="text/event-stream; charset=utf-8",
+        headers=((b"cache-control", b"no-cache"), *headers),
+    )
+
+
 def _json_default(value: object) -> object:
     if is_dataclass(value) and not isinstance(value, type):
         return asdict(value)
@@ -70,4 +121,12 @@ def _json_default(value: object) -> object:
     raise TypeError(f"Value of type {type(value).__name__} is not JSON serializable")
 
 
-__all__ = ["JSONResponse", "RedirectResponse", "Response", "TextResponse"]
+__all__ = [
+    "JSONResponse",
+    "RedirectResponse",
+    "Response",
+    "SSEResponse",
+    "ServerSentEvent",
+    "StreamingResponse",
+    "TextResponse",
+]

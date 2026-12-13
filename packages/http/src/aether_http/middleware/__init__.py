@@ -4,11 +4,15 @@
 
 from __future__ import annotations
 
+import gzip
+import logging
+import time
+import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Protocol
 
 from aether_http.requests import Request
-from aether_http.responses import Response
+from aether_http.responses import Response, StreamingResponse
 
 NextMiddleware = Callable[[], Awaitable[object]]
 
@@ -49,13 +53,20 @@ class CORSMiddleware:
         self,
         request: Request,
         next_handler: NextMiddleware,
-    ) -> Response:
+    ) -> Response | StreamingResponse:
         """Handle ``OPTIONS`` preflight or append CORS headers to responses."""
         origin = request.headers.get("origin")
         cors_headers = self._cors_headers(origin)
         if request.method == "OPTIONS" and origin is not None:
             return Response(status_code=204, headers=cors_headers)
         result = await next_handler()
+        if isinstance(result, StreamingResponse):
+            return StreamingResponse(
+                content=result.content,
+                status_code=result.status_code,
+                media_type=result.media_type,
+                headers=(*result.headers, *cors_headers),
+            )
         if isinstance(result, Response):
             return Response(
                 body=result.body,
@@ -81,4 +92,118 @@ class CORSMiddleware:
         return tuple(headers)
 
 
-__all__ = ["CORSMiddleware", "HTTPMiddleware", "NextMiddleware"]
+class RequestIdMiddleware:
+    """Attach or propagate ``X-Request-Id`` and store it on ``request.state``."""
+
+    def __init__(self, *, header_name: str = "x-request-id") -> None:
+        """Configure the correlation header name."""
+        self.header_name = header_name.lower()
+
+    async def handle(
+        self,
+        request: Request,
+        next_handler: NextMiddleware,
+    ) -> Response | StreamingResponse:
+        """Populate ``request.state['request_id']`` and echo the response header."""
+        request_id = request.headers.get(self.header_name) or uuid.uuid4().hex
+        request.state["request_id"] = request_id
+        result = await next_handler()
+        header = (self.header_name.encode("latin-1"), request_id.encode("latin-1"))
+        if isinstance(result, StreamingResponse):
+            return StreamingResponse(
+                content=result.content,
+                status_code=result.status_code,
+                media_type=result.media_type,
+                headers=(*result.headers, header),
+            )
+        if isinstance(result, Response):
+            return Response(
+                body=result.body,
+                status_code=result.status_code,
+                headers=(*result.headers, header),
+            )
+        return Response(status_code=200, headers=(header,))
+
+
+class LoggingMiddleware:
+    """Log HTTP method, path, status code, and duration in milliseconds."""
+
+    def __init__(self, *, logger_name: str = "aether.http.access") -> None:
+        """Bind a standard library logger for access logs."""
+        self._logger = logging.getLogger(logger_name)
+
+    async def handle(
+        self,
+        request: Request,
+        next_handler: NextMiddleware,
+    ) -> Response | StreamingResponse:
+        """Measure request duration and emit an access log record."""
+        t0 = time.perf_counter()
+        result = await next_handler()
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        status = (
+            result.status_code
+            if isinstance(result, (Response, StreamingResponse))
+            else 200
+        )
+        self._logger.info(
+            "%s %s -> %d (%.2f ms)",
+            request.method,
+            request.path,
+            status,
+            elapsed_ms,
+        )
+        if isinstance(result, (Response, StreamingResponse)):
+            return result
+        return Response(status_code=status)
+
+
+class CompressionMiddleware:
+    """Gzip-compress buffered responses when ``Accept-Encoding: gzip`` is sent."""
+
+    def __init__(self, *, minimum_size: int = 512, compresslevel: int = 6) -> None:
+        """Configure minimum payload size and gzip compression level."""
+        self.minimum_size = minimum_size
+        self.compresslevel = compresslevel
+
+    async def handle(
+        self,
+        request: Request,
+        next_handler: NextMiddleware,
+    ) -> Response | StreamingResponse:
+        """Compress ``Response`` bodies larger than ``minimum_size``."""
+        result = await next_handler()
+        if isinstance(result, StreamingResponse):
+            return result
+        if not isinstance(result, Response):
+            return Response(status_code=200)
+        accept = request.headers.get("accept-encoding", "")
+        if "gzip" not in accept.lower() or len(result.body) < self.minimum_size:
+            return result
+        if any(name.lower() == b"content-encoding" for name, _ in result.headers):
+            return result
+        compressed = gzip.compress(result.body, compresslevel=self.compresslevel)
+        filtered_headers = tuple(
+            (name, value)
+            for name, value in result.headers
+            if name.lower() != b"content-length"
+        )
+        return Response(
+            body=compressed,
+            status_code=result.status_code,
+            headers=(
+                *filtered_headers,
+                (b"content-encoding", b"gzip"),
+                (b"vary", b"Accept-Encoding"),
+            ),
+        )
+
+
+__all__ = [
+    "CORSMiddleware",
+    "CompressionMiddleware",
+    "HTTPMiddleware",
+    "LoggingMiddleware",
+    "NextMiddleware",
+    "RequestIdMiddleware",
+]

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from http.cookies import SimpleCookie
 from urllib.parse import parse_qs
 
 from aether_http.exceptions import HTTPException
@@ -38,6 +39,13 @@ class Body:
     """Bind a handler argument from a JSON request body."""
 
 
+@dataclass(frozen=True, slots=True)
+class Cookies:
+    """Bind a handler argument from a parsed HTTP ``Cookie`` header."""
+
+    name: str | None = None
+
+
 @dataclass(slots=True)
 class Request:
     """Normalized request data passed to controllers and HTTP middleware."""
@@ -45,6 +53,7 @@ class Request:
     scope: Mapping[str, object]
     body: bytes
     path_params: dict[str, str] = field(default_factory=dict)
+    state: dict[str, object] = field(default_factory=dict)
     _json_loaded: bool = field(default=False, init=False, repr=False)
     _json_value: object = field(default=None, init=False, repr=False)
 
@@ -66,6 +75,24 @@ class Request:
             return {}
         parsed = parse_qs(query_string.decode("latin-1"), keep_blank_values=True)
         return {key: values[-1] for key, values in parsed.items()}
+
+    @property
+    def query_list(self) -> dict[str, list[str]]:
+        """Return all query values per key for repeated query parameters."""
+        query_string = self.scope.get("query_string", b"")
+        if not isinstance(query_string, bytes):
+            return {}
+        return parse_qs(query_string.decode("latin-1"), keep_blank_values=True)
+
+    @property
+    def cookies(self) -> dict[str, str]:
+        """Return parsed cookie name/value pairs from the ``Cookie`` header."""
+        raw = self.headers.get("cookie", "")
+        if not raw:
+            return {}
+        jar: SimpleCookie = SimpleCookie()
+        jar.load(raw)
+        return {name: morsel.value for name, morsel in jar.items()}
 
     @property
     def headers(self) -> dict[str, str]:
@@ -100,4 +127,4 @@ class Request:
         return self._json_value
 
 
-__all__ = ["Body", "Header", "Param", "Query", "Request"]
+__all__ = ["Body", "Cookies", "Header", "Param", "Query", "Request"]

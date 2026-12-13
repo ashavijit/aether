@@ -5,6 +5,20 @@
 
 Package versions are managed independently. Entries name the distributions they apply to.
 
+## 0.2.0 — unreleased
+
+### Added
+
+- `RateLimitGuard` and `RateLimitConfig` with `TooManyRequestsException` (HTTP 429).
+- `CompressionMiddleware` (gzip response compression with `Vary: Accept-Encoding`).
+- `LoggingMiddleware` (structured request/status/duration access logging).
+- `RequestIdMiddleware` (correlates `x-request-id` and populates `request.state['request_id']`).
+- `TimeoutInterceptor` with `RequestTimeoutException` (HTTP 408).
+- `CacheInterceptor` and `@CacheTTL` for in-memory GET response caching.
+- `Cookies` parameter marker and `list[...]` multi-value query parameter binding.
+- `@ResponseHeader` decorator, `StreamingResponse`, and `SSEResponse` / `ServerSentEvent`.
+- `@Cron` 5-field cron decorator and `next_cron_delay` in `aether-jobs`.
+
 ## 0.1.0 — 2026-12-13
 
 ### Added

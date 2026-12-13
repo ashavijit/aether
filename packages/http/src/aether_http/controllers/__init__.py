@@ -19,6 +19,7 @@ _CATCHES_ATTR = "__aether_catches__"
 _MIDDLEWARE_ATTR = "__aether_middleware__"
 _HTTP_CODE_ATTR = "__aether_http_code__"
 _PIPES_ATTR = "__aether_pipes__"
+_RESPONSE_HEADERS_ATTR = "__aether_response_headers__"
 
 
 @dataclass(frozen=True, slots=True)
@@ -319,6 +320,26 @@ def HttpCode(status_code: int) -> Callable[[Handler], Handler]:
     return decorate
 
 
+def ResponseHeader(name: str, value: str) -> Callable[[Handler], Handler]:
+    """Attach a static HTTP response header to a controller method.
+
+    Args:
+        name: HTTP response header name.
+        value: HTTP response header value.
+
+    Returns:
+        Method decorator recording the response header pair.
+    """
+    pair = (name.encode("latin-1"), value.encode("latin-1"))
+
+    def decorate(handler: Handler) -> Handler:
+        existing = tuple(getattr(handler, _RESPONSE_HEADERS_ATTR, ()))
+        setattr(handler, _RESPONSE_HEADERS_ATTR, (*existing, pair))
+        return handler
+
+    return decorate
+
+
 def _normalize_prefix(prefix: str) -> str:
     if not prefix or prefix == "/":
         return ""
@@ -344,6 +365,7 @@ __all__ = [
     "Patch",
     "Post",
     "Put",
+    "ResponseHeader",
     "ResponseMetadata",
     "RouteMetadata",
     "UseFilters",

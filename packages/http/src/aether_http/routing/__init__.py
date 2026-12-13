@@ -16,7 +16,7 @@ from aether_core.metadata import ModuleMetadata, module_metadata
 
 from aether_http.controllers import ControllerMetadata, RouteMetadata
 from aether_http.exceptions import HTTPException
-from aether_http.requests import Body, Header, Param, Query, Request
+from aether_http.requests import Body, Cookies, Header, Param, Query, Request
 
 
 class ParameterSource(StrEnum):
@@ -25,6 +25,7 @@ class ParameterSource(StrEnum):
     PATH = "path"
     QUERY = "query"
     HEADER = "header"
+    COOKIE = "cookie"
     BODY = "body"
     REQUEST = "request"
 
@@ -62,6 +63,7 @@ class Route:
     security: tuple[str, ...]
     metadata: RouteMetadata
     pipes: tuple[object, ...] = ()
+    response_headers: tuple[tuple[bytes, bytes], ...] = ()
 
 
 class Router:
@@ -177,6 +179,9 @@ class Router:
                                 *class_pipes,
                                 *tuple(getattr(function, "__aether_pipes__", ())),
                             ),
+                            response_headers=tuple(
+                                getattr(function, "__aether_response_headers__", ())
+                            ),
                         )
                     )
         return cls(routes)
@@ -242,6 +247,9 @@ def _compile_parameters(
         elif isinstance(marker, Header):
             source = ParameterSource.HEADER
             source_name = (marker.name or parameter.name).lower().replace("_", "-")
+        elif isinstance(marker, Cookies):
+            source = ParameterSource.COOKIE
+            source_name = marker.name or parameter.name
         elif isinstance(marker, Body):
             source, source_name = ParameterSource.BODY, parameter.name
         elif parameter.name in path_parameter_names:
@@ -282,7 +290,7 @@ def _annotation_marker(annotation: object) -> tuple[object, object | None]:
     if get_origin(annotation) is Annotated:
         base_type, *metadata = get_args(annotation)
         for marker in metadata:
-            if isinstance(marker, (Param, Query, Header, Body)):
+            if isinstance(marker, (Param, Query, Header, Cookies, Body)):
                 return base_type, marker
         return base_type, None
     return annotation, None
