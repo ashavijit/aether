@@ -28,6 +28,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- Add post-merge workflow to auto-update CONTRIBUTORS.md and CHANGELOG.md (`37f80b9`)
 - Removed all `typing.Any` usages across packages and enforced zero `Any` in architecture tests.
 - Modularized `aether-cli`, `aether-config`, and `aether-testing` into focused submodules.
 - Added `@Global()`, `@HttpCode()`, and lifecycle protocols (`OnModuleInit`, `OnModuleDestroy`, `OnApplicationBootstrap`, `OnApplicationShutdown`).

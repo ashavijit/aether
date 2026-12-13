@@ -6,3 +6,4 @@
 Thank you to everyone who has contributed to Aether:
 
 - ashavijit
+- Avijit Sen
