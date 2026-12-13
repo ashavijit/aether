@@ -28,6 +28,17 @@ class Response:
     headers: tuple[tuple[bytes, bytes], ...] = ()
 
 
+def encode_json_bytes(content: object, *, compact: bool = False) -> bytes:
+    """Serialize ``content`` to UTF-8 JSON bytes without constructing a Response."""
+    if _orjson_dumps is not None:
+        return _orjson_dumps(content, default=_json_default)
+    if compact:
+        return json.dumps(content, separators=(",", ":"), default=_json_default).encode(
+            "utf-8"
+        )
+    return json.dumps(content, default=_json_default).encode("utf-8")
+
+
 def JSONResponse(
     content: object,
     *,
@@ -36,12 +47,8 @@ def JSONResponse(
 ) -> Response:
     """Encode JSON content and return a response with the JSON media type."""
     response_headers = ((b"content-type", b"application/json; charset=utf-8"), *headers)
-    if _orjson_dumps is not None:
-        encoded = _orjson_dumps(content, default=_json_default)
-    else:
-        encoded = json.dumps(content, default=_json_default).encode("utf-8")
     return Response(
-        body=encoded,
+        body=encode_json_bytes(content),
         status_code=status_code,
         headers=response_headers,
     )
