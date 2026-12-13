@@ -85,6 +85,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- feat(http): add stdlib HS256 JWT auth, scrypt password hashing, JwtAuthGuard & @Public() (#7) (`a24dbae`)
 - CI: Add aether-native prebuilt wheels matrix & PyPI OIDC Trusted Publishing (#6) (`22508e1`)
 - docs: update README for single aether-framework PyPI package (`6f6d3a8`)
 - build: publish consolidated aether-framework 0.1.1 package (`31b3634`)
