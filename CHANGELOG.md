@@ -9,6 +9,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Added
 
+- Pluggable queue backends (`QueueBackend`, `InMemoryQueueBackend`, `SqliteQueueBackend`, `RedisQueueBackend`, `RedisQueueClient`), customizable Lua scripts (`RedisQueueScripts`, `run_script`), `concurrency` worker scaling, and `dead_letters_async()` in `aether_jobs`.
 - Stdlib HS256 JWT authentication (`JwtConfig`, `JwtService`, `JwtError`, `JwtAuthGuard`, `@Public()`, `is_public`), `hash_password` / `verify_password` (`scrypt`), and seamless `PermissionsGuard` composition in `aether_http`.
 - Prebuilt `aether-native` Rust wheel build matrix workflow (`.github/workflows/native-wheels.yml`) and optional PyPI Trusted Publishing (`use_oidc`) in `.github/workflows/publish-pypi.yml`.
 - `Optional()` dependency marker and `forward_ref(...)` / `ForwardRef` for circular modules and deferred DI tokens (`aether_di`, `aether_core`, `aether`).
