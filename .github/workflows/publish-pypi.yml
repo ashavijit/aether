@@ -1,0 +1,47 @@
+# Copyright (c) 2026 Aether contributors.
+# Version: 0.1.0
+name: Publish to PyPI
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Git tag or ref to build and publish to PyPI"
+        required: false
+        default: "v0.1.0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish-pypi:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Sync workspace
+        run: uv sync --all-packages --all-extras --group dev
+
+      - name: Build all workspace packages
+        run: |
+          rm -rf dist
+          uv build --all-packages --out-dir dist
+          ls -la dist
+
+      - name: Publish distributions to PyPI
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv publish --check-url https://pypi.org/simple/ dist/*
