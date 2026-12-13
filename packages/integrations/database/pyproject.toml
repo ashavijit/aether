@@ -5,11 +5,11 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "aether-database"
+name = "aether-py-database"
 dynamic = ["version"]
 description = "Database adapter contracts and SQLite integration for Aether"
 requires-python = ">=3.12"
-dependencies = ["aether-core>=0.1.0", "aether-di>=0.1.0"]
+dependencies = ["aether-py-core>=0.1.0", "aether-py-di>=0.1.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

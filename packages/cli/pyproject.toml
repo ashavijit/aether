@@ -5,15 +5,15 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "aether-cli"
+name = "aether-py-cli"
 dynamic = ["version"]
 description = "Command-line tools for Aether projects"
 requires-python = ">=3.12"
-dependencies = ["aether-config>=0.1.0", "aether-core>=0.1.0"]
+dependencies = ["aether-py-config>=0.1.0", "aether-py-core>=0.1.0"]
 
 [project.optional-dependencies]
-http = ["aether-http>=0.1.0"]
-server = ["aether-http[server]>=0.1.0"]
+http = ["aether-py-http>=0.1.0"]
+server = ["aether-py-http[server]>=0.1.0"]
 
 [project.scripts]
 aether = "aether_cli:main"

@@ -5,31 +5,31 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "aether"
+name = "aether-py"
 dynamic = ["version"]
 description = "Modular Python application framework"
 requires-python = ">=3.12"
-dependencies = ["aether-core>=0.1.0", "aether-di>=0.1.0"]
+dependencies = ["aether-py-core>=0.1.0", "aether-py-di>=0.1.0"]
 
 [project.optional-dependencies]
-http = ["aether-http>=0.1.0"]
-server = ["aether-http[server]>=0.1.0"]
-testing = ["aether-testing>=0.1.0"]
-config = ["aether-config>=0.1.0"]
-cli = ["aether-cli>=0.1.0"]
-events = ["aether-events>=0.1.0"]
-jobs = ["aether-jobs>=0.1.0"]
-database = ["aether-database>=0.1.0"]
-redis = ["aether-redis>=0.1.0"]
+http = ["aether-py-http>=0.1.0"]
+server = ["aether-py-http[server]>=0.1.0"]
+testing = ["aether-py-testing>=0.1.0"]
+config = ["aether-py-config>=0.1.0"]
+cli = ["aether-py-cli>=0.1.0"]
+events = ["aether-py-events>=0.1.0"]
+jobs = ["aether-py-jobs>=0.1.0"]
+database = ["aether-py-database>=0.1.0"]
+redis = ["aether-py-redis>=0.1.0"]
 all = [
-    "aether-http[server]>=0.1.0",
-    "aether-testing>=0.1.0",
-    "aether-config>=0.1.0",
-    "aether-cli>=0.1.0",
-    "aether-events>=0.1.0",
-    "aether-jobs>=0.1.0",
-    "aether-database>=0.1.0",
-    "aether-redis>=0.1.0",
+    "aether-py-http[server]>=0.1.0",
+    "aether-py-testing>=0.1.0",
+    "aether-py-config>=0.1.0",
+    "aether-py-cli>=0.1.0",
+    "aether-py-events>=0.1.0",
+    "aether-py-jobs>=0.1.0",
+    "aether-py-database>=0.1.0",
+    "aether-py-redis>=0.1.0",
 ]
 
 [tool.setuptools.packages.find]
