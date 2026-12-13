@@ -342,3 +342,52 @@ class NativeHttpEngineE2ETests(unittest.IsolatedAsyncioTestCase):
         parser = make_parser()
         args = parser.parse_args(["start", "--engine", "rust"])
         self.assertEqual(args.engine, "rust")
+
+    async def test_rust_native_api_example_app(self) -> None:
+        try:
+            import aether_native  # noqa: F401
+        except ImportError:
+            self.skipTest("aether_native Rust extension not built")
+
+        from aether_config import ProjectConfig
+        from aether_http import RustHttpServer
+
+        from examples.rust_native_api.main import create_app
+
+        cfg = ProjectConfig.load(
+            file="examples/rust_native_api/aether.config.json", env_prefix="AETHER"
+        )
+        self.assertEqual(cfg.application, "examples.rust_native_api.main:app")
+
+        server = RustHttpServer(create_app(), host="127.0.0.1", port=0)
+        await server.start()
+        try:
+            reader, writer = await asyncio.open_connection(
+                "127.0.0.1", server.bound_port
+            )
+            try:
+                post_body = b'{"sku":"rust-book","quantity":3}'
+                writer.write(
+                    b"POST /orders HTTP/1.1\r\nHost: localhost\r\n"
+                    + f"Content-Length: {len(post_body)}\r\n\r\n".encode("ascii")
+                    + post_body
+                )
+                await writer.drain()
+                raw_create = await reader.readuntil(b"}")
+                self.assertIn(b"201 Created", raw_create)
+                self.assertIn(b"rust-book", raw_create)
+
+                writer.write(
+                    b"GET /orders/1 HTTP/1.1\r\n"
+                    b"Host: localhost\r\n"
+                    b"Connection: close\r\n\r\n"
+                )
+                await writer.drain()
+                raw_get = await reader.read()
+                self.assertIn(b"200 OK", raw_get)
+                self.assertIn(b"rust-book", raw_get)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        finally:
+            await server.close()
