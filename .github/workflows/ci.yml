@@ -38,7 +38,9 @@ jobs:
       - name: Build aether-native Rust extension
         run: |
           uv pip install maturin
-          .venv/bin/maturin develop --manifest-path packages/native/Cargo.toml --release
+          VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin build --manifest-path packages/native/Cargo.toml --release -o /tmp/native_wheels
+          uv pip install --force-reinstall /tmp/native_wheels/*.whl
+          .venv/bin/python -c "import aether_native; print(aether_native.NativeHttpServer)"
 
       - name: Check formatting with Ruff
         run: uv run --no-sync ruff format --check packages tests examples scripts benchmarks
