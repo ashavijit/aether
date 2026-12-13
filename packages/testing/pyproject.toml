@@ -5,11 +5,11 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "aether-py-testing"
+name = "aether-framework-testing"
 dynamic = ["version"]
 description = "Application test support for Aether"
 requires-python = ">=3.12"
-dependencies = ["aether-py-core>=0.1.0", "aether-py-di>=0.1.0"]
+dependencies = ["aether-framework-core>=0.1.0", "aether-framework-di>=0.1.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

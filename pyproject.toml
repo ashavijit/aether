@@ -16,16 +16,16 @@ members = [
 ]
 
 [tool.uv.sources]
-aether-py-core = { workspace = true }
-aether-py-di = { workspace = true }
-aether-py-http = { workspace = true }
-aether-py-config = { workspace = true }
-aether-py-cli = { workspace = true }
-aether-py-testing = { workspace = true }
-aether-py-events = { workspace = true }
-aether-py-jobs = { workspace = true }
-aether-py-database = { workspace = true }
-aether-py-redis = { workspace = true }
+aether-framework-core = { workspace = true }
+aether-framework-di = { workspace = true }
+aether-framework-http = { workspace = true }
+aether-framework-config = { workspace = true }
+aether-framework-cli = { workspace = true }
+aether-framework-testing = { workspace = true }
+aether-framework-events = { workspace = true }
+aether-framework-jobs = { workspace = true }
+aether-framework-database = { workspace = true }
+aether-framework-redis = { workspace = true }
 
 [dependency-groups]
 dev = [

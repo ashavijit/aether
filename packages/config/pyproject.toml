@@ -5,7 +5,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "aether-py-config"
+name = "aether-framework-config"
 dynamic = ["version"]
 description = "Typed settings and project configuration for Aether"
 requires-python = ">=3.12"
