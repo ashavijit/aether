@@ -9,6 +9,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Added
 
+- Stdlib HS256 JWT authentication (`JwtConfig`, `JwtService`, `JwtError`, `JwtAuthGuard`, `@Public()`, `is_public`), `hash_password` / `verify_password` (`scrypt`), and seamless `PermissionsGuard` composition in `aether_http`.
 - Prebuilt `aether-native` Rust wheel build matrix workflow (`.github/workflows/native-wheels.yml`) and optional PyPI Trusted Publishing (`use_oidc`) in `.github/workflows/publish-pypi.yml`.
 - `Optional()` dependency marker and `forward_ref(...)` / `ForwardRef` for circular modules and deferred DI tokens (`aether_di`, `aether_core`, `aether`).
 - Global enhancers on `ASGIAdapter` (`use_global_guards`, `use_global_pipes`, `use_global_interceptors`, `use_global_filters`) and DI tokens (`APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`).
