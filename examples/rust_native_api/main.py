@@ -7,9 +7,11 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated
 
 from aether import Application, Injectable, Module
+from aether_config import ProjectConfig, load_and_verify_project
 from aether_http import (
     AetherHttpServer,
     ASGIAdapter,
@@ -94,11 +96,20 @@ class RustNativeApiModule:
     """Root module for the Rust-native example API."""
 
 
+def load_project_manifest() -> ProjectConfig:
+    """Load ``aether.config.json`` and verify ``aether.lock`` for this backend."""
+    return load_and_verify_project(Path(__file__).with_name("aether.config.json"))
+
+
 def create_app() -> ASGIAdapter:
-    """Construct the ASGIAdapter used by CLI and server runners."""
+    """Construct the ASGIAdapter using validated project config and lock."""
+    project = load_project_manifest()
     return ASGIAdapter(
-        Application(RustNativeApiModule, title="Rust Native Orders API"),
-        title="Rust Native Orders API",
+        Application(
+            RustNativeApiModule,
+            title=f"Rust Native Orders API ({project.environment})",
+        ),
+        title=f"Rust Native Orders API ({project.environment})",
     )
 
 
@@ -106,18 +117,23 @@ app = create_app()
 
 
 async def run_example(
-    *, host: str = "127.0.0.1", port: int = 8000, use_rust: bool = True
+    *, host: str | None = None, port: int | None = None, use_rust: bool = True
 ) -> None:
     """Start the example server using ``RustHttpServer`` or pure-Python fallback."""
+    project = load_project_manifest()
+    bind_host = host if host is not None else project.server.host
+    bind_port = port if port is not None else project.server.port
     adapter = create_app()
     has_rust = importlib.util.find_spec("aether_native") is not None
     server: RustHttpServer | AetherHttpServer
     if use_rust and has_rust:
-        server = RustHttpServer(adapter, host=host, port=port)
+        server = RustHttpServer(adapter, host=bind_host, port=bind_port)
     else:
-        server = AetherHttpServer(adapter, host=host, port=port)
+        server = AetherHttpServer(adapter, host=bind_host, port=bind_port)
     await server.start()
-    print(f"Serving on http://{host}:{server.bound_port} ({type(server).__name__})")
+    print(
+        f"Serving on http://{bind_host}:{server.bound_port} ({type(server).__name__})"
+    )
     stop_event = asyncio.Event()
     try:
         await stop_event.wait()

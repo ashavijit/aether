@@ -1,0 +1,45 @@
+version = 1
+requires-python = ">=3.12"
+
+[[package]]
+name = "aether"
+version = "0.1.0"
+source = { editable = "../../packages/aether" }
+
+[[package]]
+name = "aether-cli"
+version = "0.1.0"
+source = { editable = "../../packages/cli" }
+
+[[package]]
+name = "aether-config"
+version = "0.1.0"
+source = { editable = "../../packages/config" }
+
+[[package]]
+name = "aether-core"
+version = "0.1.0"
+source = { editable = "../../packages/core" }
+
+[[package]]
+name = "aether-di"
+version = "0.1.0"
+source = { editable = "../../packages/di" }
+
+[[package]]
+name = "aether-http"
+version = "0.1.0"
+source = { editable = "../../packages/http" }
+
+[[package]]
+name = "aether-testing"
+version = "0.1.0"
+source = { editable = "../../packages/testing" }
+
+[[package]]
+name = "uvicorn"
+version = "0.30.0"
+source = { registry = "https://pypi.org/simple" }
+[package.sdist]
+url = "https://pypi.org/packages/source/u/uvicorn/uvicorn-0.30.0.tar.gz"
+hash = "sha256:6b21a53054f94d1e2b8f288570e1227739432693954341242343210000000001"

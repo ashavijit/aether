@@ -4,7 +4,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from aether import Application
+from aether_config import load_and_verify_project
 from aether_http import (
     ASGIAdapter,
     CompressionMiddleware,
@@ -19,11 +22,12 @@ from examples.modular_api.common.pipeline import RequestLoggingMiddleware
 
 
 def create_app() -> ASGIAdapter:
-    """Create an ASGI app configured from ``settings.json`` and middleware."""
+    """Create an ASGI app configured from project manifest, lock, and settings."""
+    project = load_and_verify_project(Path(__file__).with_name("aether.config.json"))
     settings = load_app_settings()
     application = Application.create(
         AppModule,
-        title=settings.app_name,
+        title=f"{settings.app_name} ({project.environment})",
         version=settings.api_version,
     )
     adapter = ASGIAdapter(application)

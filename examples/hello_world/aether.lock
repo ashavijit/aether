@@ -1,0 +1,95 @@
+{
+  "_copyright": "Copyright (c) 2026 Aether contributors.",
+  "_version": "0.1.0",
+  "format_version": 1,
+  "project": {
+    "config_file": "aether.config.json",
+    "config_sha256": "sha256:f890a5505f1f4df0726b482ba23ae31232e5bc51d2222ff13631aed806a017dc",
+    "application": "examples.hello_world.main:main",
+    "environment": "development"
+  },
+  "python": {
+    "requires": ">=3.12"
+  },
+  "resolver": {
+    "name": "uv",
+    "lockfile": "uv.lock",
+    "lockfile_sha256": "sha256:dfd61a7af08ba4b44dabd1fc15d5505f25308785ddb1d3e32f58be51f9c41c95"
+  },
+  "packages": [
+    {
+      "name": "aether",
+      "version": "0.1.0",
+      "source": {
+        "type": "workspace",
+        "url": "../../packages/aether"
+      },
+      "hashes": []
+    },
+    {
+      "name": "aether-cli",
+      "version": "0.1.0",
+      "source": {
+        "type": "workspace",
+        "url": "../../packages/cli"
+      },
+      "hashes": []
+    },
+    {
+      "name": "aether-config",
+      "version": "0.1.0",
+      "source": {
+        "type": "workspace",
+        "url": "../../packages/config"
+      },
+      "hashes": []
+    },
+    {
+      "name": "aether-core",
+      "version": "0.1.0",
+      "source": {
+        "type": "workspace",
+        "url": "../../packages/core"
+      },
+      "hashes": []
+    },
+    {
+      "name": "aether-di",
+      "version": "0.1.0",
+      "source": {
+        "type": "workspace",
+        "url": "../../packages/di"
+      },
+      "hashes": []
+    },
+    {
+      "name": "aether-http",
+      "version": "0.1.0",
+      "source": {
+        "type": "workspace",
+        "url": "../../packages/http"
+      },
+      "hashes": []
+    },
+    {
+      "name": "aether-testing",
+      "version": "0.1.0",
+      "source": {
+        "type": "workspace",
+        "url": "../../packages/testing"
+      },
+      "hashes": []
+    },
+    {
+      "name": "uvicorn",
+      "version": "0.30.0",
+      "source": {
+        "type": "registry",
+        "url": "https://pypi.org/simple"
+      },
+      "hashes": [
+        "sha256:6b21a53054f94d1e2b8f288570e1227739432693954341242343210000000001"
+      ]
+    }
+  ]
+}
