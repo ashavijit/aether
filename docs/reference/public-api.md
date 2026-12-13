@@ -157,7 +157,7 @@ Entry points: `aether ...` or `python -m aether_cli ...`.
 - `aether prod [--app TARGET] [--host HOST] [--port PORT] [--workers N]` — writes production `aether.config.json` and generates `aether.lock`.
 - `aether lock` — generates `aether.lock` from `aether.config.json` and `uv.lock`.
 - `aether install [--from-lock]` — installs locked dependencies (`uv sync --locked` or exact `name==version` pins from `aether.lock`).
-- `aether dev` / `aether start` — runs Uvicorn (with `aether start` enforcing `environment="production"` and `aether.lock` verification).
+- `aether dev` / `aether start [--engine uvicorn|native]` — runs Uvicorn or Aether's built-in keep-alive HTTP/1.1 `AetherHttpServer` (with `aether start` enforcing `environment="production"` and `aether.lock` verification).
 - `aether repl [--debug]` — boots the configured application and opens an interactive DI container REPL (or prints the module/provider graph with `--debug`).
 
 ## Additional Ecosystem Packages

@@ -218,6 +218,32 @@ class ASGIAdapter:
                 await send({"type": "lifespan.shutdown.complete"})
                 return
 
+    async def handle_direct(
+        self,
+        method: str,
+        path: str,
+        *,
+        query_string: bytes = b"",
+        headers: tuple[tuple[bytes, bytes], ...] = (),
+        body: bytes = b"",
+    ) -> Response | StreamingResponse:
+        """Dispatch an HTTP request directly without ASGI scope/closure overhead."""
+        if self._router is None:
+            await self._ensure_started()
+        request = Request(
+            scope={
+                "method": method,
+                "path": path,
+                "query_string": query_string,
+                "headers": headers,
+            },
+            body=body,
+        )
+        if self._has_request_scoped:
+            async with self.application.container.request_context():
+                return await _dispatch_response(self._dispatch_with_middleware, request)
+        return await _dispatch_response(self._dispatch_with_middleware, request)
+
     async def _handle_http(
         self,
         scope: ASGIScope,
@@ -225,7 +251,8 @@ class ASGIAdapter:
         send: ASGISend,
     ) -> None:
         try:
-            await self._ensure_started()
+            if self._router is None:
+                await self._ensure_started()
             request = Request(
                 scope=scope,
                 body=await _read_body(receive, max_bytes=self.max_body_bytes),

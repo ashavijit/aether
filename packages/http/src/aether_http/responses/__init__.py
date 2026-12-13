@@ -4,12 +4,19 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import mimetypes
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
 from pathlib import Path
+
+try:
+    _orjson_mod = importlib.import_module("orjson")
+    _orjson_dumps: Callable[..., bytes] | None = getattr(_orjson_mod, "dumps", None)
+except ImportError:
+    _orjson_dumps = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,8 +36,12 @@ def JSONResponse(
 ) -> Response:
     """Encode JSON content and return a response with the JSON media type."""
     response_headers = ((b"content-type", b"application/json; charset=utf-8"), *headers)
+    if _orjson_dumps is not None:
+        encoded = _orjson_dumps(content, default=_json_default)
+    else:
+        encoded = json.dumps(content, default=_json_default).encode("utf-8")
     return Response(
-        body=json.dumps(content, default=_json_default).encode("utf-8"),
+        body=encoded,
         status_code=status_code,
         headers=response_headers,
     )

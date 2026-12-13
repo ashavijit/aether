@@ -76,7 +76,13 @@ def make_parser() -> argparse.ArgumentParser:
     prod.add_argument("--port", type=int, default=None)
     prod.add_argument("--workers", type=int, default=None)
     for name in ("dev", "start"):
-        commands.add_parser(name, help=f"run the configured app ({name})")
+        srv = commands.add_parser(name, help=f"run the configured app ({name})")
+        srv.add_argument(
+            "--engine",
+            choices=("uvicorn", "native"),
+            default="uvicorn",
+            help="HTTP server engine (default: uvicorn)",
+        )
     inspect = commands.add_parser("inspect", help="inspect app declarations")
     inspect.add_argument("target", choices=("modules", "providers", "routes"))
     repl = commands.add_parser("repl", help="open an interactive DI container REPL")
@@ -144,7 +150,11 @@ def dispatch(arguments: argparse.Namespace) -> int:
             if config.environment != "production":
                 raise ValueError("aether start requires environment='production'")
             check_lock(config_path, config)
-        return run_server(config, development=arguments.command == "dev")
+        return run_server(
+            config,
+            development=arguments.command == "dev",
+            engine=getattr(arguments, "engine", "uvicorn"),
+        )
     if arguments.command == "inspect":
         return run_inspect(config, arguments.target)
     if arguments.command == "repl":

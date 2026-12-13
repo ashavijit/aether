@@ -4,8 +4,9 @@
 
 from __future__ import annotations
 
+import importlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from email.parser import BytesParser
 from email.policy import default as default_email_policy
@@ -13,6 +14,14 @@ from http.cookies import SimpleCookie
 from urllib.parse import parse_qs
 
 from aether_http.exceptions import HTTPException
+
+try:
+    _orjson_mod = importlib.import_module("orjson")
+    _orjson_loads: Callable[[bytes], object] | None = getattr(
+        _orjson_mod, "loads", None
+    )
+except ImportError:
+    _orjson_loads = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,8 +167,11 @@ class Request:
         """Parse and cache the body as JSON, raising HTTP 400 on invalid input."""
         if not self._json_loaded:
             try:
-                self._json_value = json.loads(self.body)
-            except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                if _orjson_loads is not None:
+                    self._json_value = _orjson_loads(self.body)
+                else:
+                    self._json_value = json.loads(self.body)
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as error:
                 raise HTTPException(
                     400, "Request body must contain valid JSON"
                 ) from error
