@@ -4,9 +4,14 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from collections.abc import Callable
+from typing import Protocol, TypeVar
 
+from aether_http.context import ExecutionContext
 from aether_http.requests import Request
+
+T = TypeVar("T", bound=object)
+_PERMISSIONS_ATTR = "__aether_permissions__"
 
 
 class Guard(Protocol):
@@ -17,4 +22,38 @@ class Guard(Protocol):
         ...
 
 
-__all__ = ["Guard"]
+def RequirePermissions(*permissions: str) -> Callable[[T], T]:
+    """Attach required permission strings to a controller class or route method."""
+    cleaned = tuple(item.strip() for item in permissions if item.strip())
+    if not cleaned:
+        raise ValueError("RequirePermissions requires at least one permission")
+
+    def decorate(target: T) -> T:
+        existing = tuple(getattr(target, _PERMISSIONS_ATTR, ()))
+        setattr(target, _PERMISSIONS_ATTR, (*existing, *cleaned))
+        return target
+
+    return decorate
+
+
+class PermissionsGuard:
+    """Guard enforcing ``@RequirePermissions(...)`` against ``request.state``."""
+
+    def can_activate(self, context: ExecutionContext) -> bool:
+        """Return ``True`` when all required permissions are present on the request."""
+        required = (
+            *tuple(getattr(context.get_class(), _PERMISSIONS_ATTR, ())),
+            *tuple(getattr(context.get_handler(), _PERMISSIONS_ATTR, ())),
+        )
+        if not required:
+            return True
+        request = context.switch_to_http().get_request()
+        raw_granted = request.state.get("permissions", ())
+        if isinstance(raw_granted, (list, tuple, set, frozenset)):
+            granted = {str(item) for item in raw_granted}
+        else:
+            granted = set()
+        return all(permission in granted for permission in required)
+
+
+__all__ = ["Guard", "PermissionsGuard", "RequirePermissions"]

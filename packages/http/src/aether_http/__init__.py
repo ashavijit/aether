@@ -32,6 +32,7 @@ from aether_http.controllers import (
     Catch,
     Controller,
     Delete,
+    Deprecated,
     Get,
     HttpCode,
     Middleware,
@@ -58,7 +59,7 @@ from aether_http.exceptions import (
     UnauthorizedException,
 )
 from aether_http.filters import ExceptionFilter
-from aether_http.guards import Guard
+from aether_http.guards import Guard, PermissionsGuard, RequirePermissions
 from aether_http.health import (
     DiskHealthIndicator,
     HealthCheckService,
@@ -72,6 +73,8 @@ from aether_http.interceptors import (
     Exclude,
     Expose,
     FileInterceptor,
+    IdempotencyInterceptor,
+    Idempotent,
     Interceptor,
     TimeoutInterceptor,
     Transform,
@@ -163,6 +166,7 @@ __all__ = [
     "CustomParamMarker",
     "DefaultValuePipe",
     "Delete",
+    "Deprecated",
     "DiskHealthIndicator",
     "ETagMiddleware",
     "ExceptionFilter",
@@ -183,6 +187,8 @@ __all__ = [
     "HealthIndicator",
     "HttpArgumentsHost",
     "HttpCode",
+    "IdempotencyInterceptor",
+    "Idempotent",
     "Interceptor",
     "InternalServerErrorException",
     "JSONResponse",
@@ -200,6 +206,7 @@ __all__ = [
     "ParseBoolPipe",
     "ParseIntPipe",
     "Patch",
+    "PermissionsGuard",
     "PipeTransform",
     "Post",
     "Put",
@@ -211,6 +218,7 @@ __all__ = [
     "RequestIdMiddleware",
     "RequestTimeoutException",
     "RequestValidationError",
+    "RequirePermissions",
     "Response",
     "ResponseHeader",
     "SSEResponse",

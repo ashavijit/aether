@@ -30,7 +30,9 @@ from aether_core.resilience import (
     CircuitBreakerConfig,
     CircuitOpenError,
     CircuitState,
+    Memoize,
     Retry,
+    Timeout,
     retry_async,
 )
 
@@ -46,6 +48,7 @@ __all__ = [
     "CircuitState",
     "DynamicModule",
     "Global",
+    "Memoize",
     "Module",
     "ModuleDefinitionError",
     "ModuleGraph",
@@ -59,6 +62,7 @@ __all__ = [
     "Reflector",
     "Retry",
     "SetMetadata",
+    "Timeout",
     "build_module_graph",
     "module_metadata",
     "paginate",

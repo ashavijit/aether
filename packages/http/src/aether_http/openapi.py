@@ -81,6 +81,8 @@ class OpenAPIGenerator:
         operation: dict[str, object] = {"operationId": operation_id}
         if summary:
             operation["summary"] = summary
+        if getattr(route.handler_function, "__aether_deprecated__", False):
+            operation["deprecated"] = True
         if route.tags:
             operation["tags"] = list(route.tags)
         if route.security:

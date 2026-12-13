@@ -18,6 +18,9 @@ NextHandler = Callable[[], Awaitable[object]]
 HandlerT = TypeVar("HandlerT", bound=Callable[..., object])
 
 _CACHE_TTL_ATTR = "__aether_cache_ttl__"
+_IDEMPOTENT_TTL_ATTR = "__aether_idempotent_ttl__"
+_IDEMPOTENT_HEADER_ATTR = "__aether_idempotent_header__"
+_INTERCEPTORS_ATTR = "__aether_interceptors__"
 
 
 class Interceptor(Protocol):
@@ -194,6 +197,68 @@ def _serialize_object(value: object) -> object:
     return value
 
 
+class IdempotencyInterceptor:
+    """Replay cached responses when clients repeat the same ``Idempotency-Key``."""
+
+    def __init__(
+        self,
+        *,
+        default_ttl_seconds: float = 300.0,
+        header_name: str = "idempotency-key",
+    ) -> None:
+        """Configure default idempotency TTL and lookup header name."""
+        self.default_ttl_seconds = default_ttl_seconds
+        self.header_name = header_name.lower()
+        self._entries: dict[str, tuple[object, float]] = {}
+
+    async def intercept(
+        self, context: ExecutionContext, next_handler: NextHandler
+    ) -> object:
+        """Return a cached outcome for matching idempotency keys or execute once."""
+        request = context.switch_to_http().get_request()
+        handler = context.get_handler()
+        header = str(
+            getattr(handler, _IDEMPOTENT_HEADER_ATTR, self.header_name)
+        ).lower()
+        key_value = request.headers.get(header)
+        if not key_value:
+            return await next_handler()
+        cache_key = f"{request.method}:{request.path}:{key_value}"
+        now = time.monotonic()
+        cached = self._entries.get(cache_key)
+        if cached is not None and now < cached[1]:
+            return cached[0]
+        result = await next_handler()
+        ttl = getattr(handler, _IDEMPOTENT_TTL_ATTR, self.default_ttl_seconds)
+        ttl_seconds = (
+            float(ttl) if isinstance(ttl, (int, float)) else self.default_ttl_seconds
+        )
+        self._entries[cache_key] = (result, now + ttl_seconds)
+        return result
+
+
+def Idempotent(
+    *,
+    ttl_seconds: float = 300.0,
+    header_name: str = "idempotency-key",
+) -> Callable[[HandlerT], HandlerT]:
+    """Make a route handler idempotent per ``Idempotency-Key`` request header."""
+    if ttl_seconds <= 0:
+        raise ValueError("Idempotent ttl_seconds must be positive")
+    interceptor = IdempotencyInterceptor(
+        default_ttl_seconds=ttl_seconds, header_name=header_name
+    )
+
+    def decorate(handler: HandlerT) -> HandlerT:
+        setattr(handler, _IDEMPOTENT_TTL_ATTR, ttl_seconds)
+        setattr(handler, _IDEMPOTENT_HEADER_ATTR, header_name.lower())
+        existing = tuple(getattr(handler, _INTERCEPTORS_ATTR, ()))
+        setattr(handler, _INTERCEPTORS_ATTR, (*existing, interceptor))
+        return handler
+
+    return decorate
+
+
 __all__ = [
     "CacheInterceptor",
     "CacheTTL",
@@ -201,6 +266,8 @@ __all__ = [
     "Exclude",
     "Expose",
     "FileInterceptor",
+    "IdempotencyInterceptor",
+    "Idempotent",
     "Interceptor",
     "NextHandler",
     "TimeoutInterceptor",

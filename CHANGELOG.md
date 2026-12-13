@@ -21,6 +21,8 @@ Package versions are managed independently. Entries name the distributions they 
 - Pluggable microservice transports in `aether_events`: `Transport`, `ClientProxy`, `InMemoryClientProxy`, `TcpServer`, `TcpClientProxy`, `@EventPattern`, and `ClientsModule.register()`.
 - WebSocket room management (`WebSocketRoomManager`, `session.join`, `session.leave`, `session.broadcast`) and `@UseGuards`/`@UsePipes` execution on `@SubscribeMessage` handlers.
 - Interactive DI container REPL (`aether repl` / `aether repl --debug`) in `aether_cli`.
+- `@Memoize(ttl_seconds)` and `@Timeout(seconds)` async method resilience decorators in `aether_core` / `aether`.
+- `@Deprecated(sunset=...)`, `@Idempotent(ttl_seconds=...)` / `IdempotencyInterceptor`, and `@RequirePermissions(...)` / `PermissionsGuard` in `aether_http`.
 
 ## 0.3.0 — unreleased
 

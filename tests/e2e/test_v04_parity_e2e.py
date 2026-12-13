@@ -12,9 +12,11 @@ from typing import Annotated
 from aether import (
     Application,
     Injectable,
+    Memoize,
     Module,
     Optional,
     Provider,
+    Timeout,
     forward_ref,
 )
 from aether_cli import main as cli_main
@@ -43,23 +45,28 @@ from aether_http import (
     ClassSerializerInterceptor,
     Controller,
     CSRFMiddleware,
+    Deprecated,
     Exclude,
     ExecutionContext,
     Expose,
     FileField,
     FileInterceptor,
     Get,
+    Idempotent,
     LowercasePipe,
     MiddlewareConsumer,
     MiddlewareRouteSpec,
     NotFoundException,
+    PermissionsGuard,
     Post,
     Request,
+    RequirePermissions,
     SecurityHeadersMiddleware,
     SubscribeMessage,
     Transform,
     TrimPipe,
     UploadedFile,
+    UseGuards,
     UseInterceptors,
     UsePipes,
     WebSocketGateway,
@@ -637,3 +644,103 @@ class V04NestParityE2ETests(unittest.IsolatedAsyncioTestCase):
         spec = MiddlewareRouteSpec(path="/users", method="GET")
         self.assertTrue(spec.matches("/users/1", "GET"))
         self.assertFalse(spec.matches("/users/1", "POST"))
+
+    async def test_unique_decorators_memoize_timeout_deprecated_idempotent_permissions(
+        self,
+    ) -> None:
+        # 1. @Memoize & @Timeout
+        with self.assertRaises(ValueError):
+            Memoize(0)
+        with self.assertRaises(ValueError):
+            Timeout(0)
+
+        calls = 0
+
+        @Memoize(ttl_seconds=10.0)
+        async def compute(x: int) -> int:
+            nonlocal calls
+            calls += 1
+            return x * 2
+
+        self.assertEqual(await compute(5), 10)
+        self.assertEqual(await compute(5), 10)
+        self.assertEqual(calls, 1)
+
+        @Timeout(0.01)
+        async def slow() -> str:
+            await asyncio.sleep(0.1)
+            return "late"
+
+        with self.assertRaises(TimeoutError):
+            await slow()
+
+        # 2. @Deprecated, @Idempotent, @RequirePermissions + PermissionsGuard
+        with self.assertRaises(ValueError):
+            Idempotent(ttl_seconds=0)
+        with self.assertRaises(ValueError):
+            RequirePermissions("")
+
+        charge_calls = 0
+
+        class InjectPermsMiddleware:
+            async def handle(
+                self, request: Request, next_handler: NextMiddleware
+            ) -> Response:
+                perms = request.headers.get("x-perms", "")
+                if perms:
+                    request.state["permissions"] = perms.split(",")
+                result = await next_handler()
+                if isinstance(result, Response):
+                    return result
+                return Response(status_code=200)
+
+        @Controller("/billing")
+        class BillingController:
+            @Deprecated(sunset="2027-01-01")
+            @Get("/legacy")
+            async def legacy(self) -> dict[str, str]:
+                return {"legacy": "ok"}
+
+            @Idempotent(ttl_seconds=60.0)
+            @Post("/charge")
+            async def charge(self) -> dict[str, int]:
+                nonlocal charge_calls
+                charge_calls += 1
+                return {"charge_id": charge_calls}
+
+            @RequirePermissions("billing:write")
+            @UseGuards(PermissionsGuard)
+            @Post("/refund")
+            async def refund(self) -> dict[str, str]:
+                return {"refunded": "true"}
+
+        @Module(controllers=[BillingController], providers=[PermissionsGuard])
+        class BillingModule:
+            pass
+
+        adapter = ASGIAdapter(Application(BillingModule))
+        adapter.use(InjectPermsMiddleware())
+        async with TestHttpClient(adapter) as client:
+            dep_res = await client.get("/billing/legacy")
+            self.assertEqual(dep_res.status_code, 200)
+            self.assertEqual(dep_res.headers.get("deprecation"), "true")
+            self.assertEqual(dep_res.headers.get("sunset"), "2027-01-01")
+
+            doc = (await client.get("/openapi.json")).json()
+            self.assertTrue(doc["paths"]["/billing/legacy"]["get"]["deprecated"])
+
+            # Idempotency-Key replays cached response on duplicate POST
+            c1 = await client.post("/billing/charge", headers={"idempotency-key": "k1"})
+            c2 = await client.post("/billing/charge", headers={"idempotency-key": "k1"})
+            c3 = await client.post("/billing/charge", headers={"idempotency-key": "k2"})
+            self.assertEqual(c1.json(), {"charge_id": 1})
+            self.assertEqual(c2.json(), {"charge_id": 1})
+            self.assertEqual(c3.json(), {"charge_id": 2})
+
+            # PermissionsGuard enforces @RequirePermissions
+            r_deny = await client.post("/billing/refund")
+            self.assertEqual(r_deny.status_code, 403)
+            r_allow = await client.post(
+                "/billing/refund", headers={"x-perms": "billing:read,billing:write"}
+            )
+            self.assertEqual(r_allow.status_code, 201)

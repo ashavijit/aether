@@ -24,6 +24,7 @@ _VERSION_ATTR = "__aether_version__"
 _TAGS_ATTR = "__aether_tags__"
 _API_PARAMS_ATTR = "__aether_api_params__"
 _API_EXCLUDE_ATTR = "__aether_api_exclude__"
+_DEPRECATED_ATTR = "__aether_deprecated__"
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,6 +302,21 @@ def ApiExcludeEndpoint() -> Callable[[Handler], Handler]:
     return decorate
 
 
+def Deprecated(*, sunset: str | None = None) -> Callable[[Handler], Handler]:
+    """Mark a route deprecated in OpenAPI and emit ``Deprecation`` response headers."""
+
+    def decorate(handler: Handler) -> Handler:
+        setattr(handler, _DEPRECATED_ATTR, True)
+        headers: list[tuple[bytes, bytes]] = [(b"deprecation", b"true")]
+        if sunset is not None:
+            headers.append((b"sunset", sunset.encode("latin-1")))
+        existing = tuple(getattr(handler, _RESPONSE_HEADERS_ATTR, ()))
+        setattr(handler, _RESPONSE_HEADERS_ATTR, (*existing, *headers))
+        return handler
+
+    return decorate
+
+
 def ApiBearerAuth(name: str = "BearerAuth") -> Callable[[T | Handler], T | Handler]:
     """Document bearer-token security for a controller or endpoint."""
     if not name:
@@ -487,6 +503,7 @@ __all__ = [
     "Controller",
     "ControllerMetadata",
     "Delete",
+    "Deprecated",
     "Get",
     "HttpCode",
     "Middleware",
