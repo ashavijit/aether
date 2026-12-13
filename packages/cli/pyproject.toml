@@ -9,11 +9,11 @@ name = "aether-framework-cli"
 dynamic = ["version"]
 description = "Command-line tools for Aether projects"
 requires-python = ">=3.12"
-dependencies = ["aether-framework-config>=0.1.0", "aether-framework-core>=0.1.0"]
+dependencies = ["aether-framework-config>=0.1.1", "aether-framework-core>=0.1.1"]
 
 [project.optional-dependencies]
-http = ["aether-framework-http>=0.1.0"]
-server = ["aether-framework-http[server]>=0.1.0"]
+http = ["aether-framework-http>=0.1.1"]
+server = ["aether-framework-http[server]>=0.1.1"]
 
 [project.scripts]
 aether = "aether_cli:main"

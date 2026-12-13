@@ -9,7 +9,7 @@ name = "aether-framework-events"
 dynamic = ["version"]
 description = "In-process async event bus and RPC message patterns for Aether"
 requires-python = ">=3.12"
-dependencies = ["aether-framework-core>=0.1.0"]
+dependencies = ["aether-framework-core>=0.1.1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 from aether_testing.application import TestApplication
 from aether_testing.http import (

@@ -35,10 +35,9 @@ jobs:
       - name: Verify lockstep package versions
         run: uv run python scripts/bump_version.py --check
 
-      - name: Build all workspace packages
+      - name: Build consolidated aether-framework package
         run: |
-          rm -rf dist
-          uv build --all-packages --out-dir dist
+          uv run python scripts/build_single_package.py
           ls -la dist
 
       - name: Publish distributions to PyPI
