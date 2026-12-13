@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Aether contributors.
 # Version: 0.1.0
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 from aether_di.container import Container
 from aether_di.exceptions import (

@@ -2,7 +2,7 @@
 # Version: 0.1.0
 """Public Aether API for application composition and dependency injection."""
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 from aether_core import (
     AetherError,

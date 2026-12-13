@@ -9,7 +9,7 @@ name = "aether-framework-redis"
 dynamic = ["version"]
 description = "Cache/Redis adapter contracts and in-memory store for Aether"
 requires-python = ">=3.12"
-dependencies = ["aether-framework-core>=0.1.1", "aether-framework-di>=0.1.1"]
+dependencies = ["aether-framework-core>=0.1.2", "aether-framework-di>=0.1.2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

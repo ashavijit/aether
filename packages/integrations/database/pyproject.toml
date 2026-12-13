@@ -9,7 +9,7 @@ name = "aether-framework-database"
 dynamic = ["version"]
 description = "Database adapter contracts and SQLite integration for Aether"
 requires-python = ">=3.12"
-dependencies = ["aether-framework-core>=0.1.1", "aether-framework-di>=0.1.1"]
+dependencies = ["aether-framework-core>=0.1.2", "aether-framework-di>=0.1.2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

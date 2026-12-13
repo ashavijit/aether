@@ -2,7 +2,7 @@
 # Version: 0.1.0
 [package]
 name = "aether_native"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Optional Rust Tokio + Hyper + Matchit HTTP engine for Aether"
 license = "MIT"
