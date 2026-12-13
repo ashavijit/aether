@@ -1,0 +1,38 @@
+name: Post-Merge Release Files
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  update-contributors-and-changelog:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Update CONTRIBUTORS.md and CHANGELOG.md
+        run: python3 scripts/update_release_files.py
+
+      - name: Commit and push updated release files
+        run: |
+          if [ -n "$(git status --porcelain CONTRIBUTORS.md CHANGELOG.md)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add CONTRIBUTORS.md CHANGELOG.md
+            git commit -m "chore: update CONTRIBUTORS.md and CHANGELOG.md [skip ci]"
+            git push origin HEAD:main
+          else
+            echo "No changes to CONTRIBUTORS.md or CHANGELOG.md"
+          fi
