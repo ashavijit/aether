@@ -83,6 +83,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- build: add lockstep version bump/check script (`37d9b03`)
 - ci: use gh-action-pypi-publish with skip-existing (`6dd5927`)
 - ci: keep PyPI publish workflow manual only (`a4a30c7`)
 - build: use aether-framework prefix for PyPI distributions (`b333efe`)
