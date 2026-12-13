@@ -268,6 +268,87 @@ impl NativeHttpServer {
         Ok(actual_port)
     }
 
+    fn start_sync(&self, host: &str, port: u16, py_sync_dispatch: PyObject) -> PyResult<u16> {
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("Server mutex poisoned"))?;
+        if guard.is_some() {
+            return Err(PyRuntimeError::new_err(
+                "NativeHttpServer is already running",
+            ));
+        }
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| PyRuntimeError::new_err(format!("Tokio init failed: {err}")))?;
+
+        let addr_str = format!("{host}:{port}");
+        let listener = runtime
+            .block_on(TcpListener::bind(&addr_str))
+            .map_err(|err| PyRuntimeError::new_err(format!("Bind {addr_str} failed: {err}")))?;
+        let local_addr: SocketAddr = listener
+            .local_addr()
+            .map_err(|err| PyRuntimeError::new_err(format!("local_addr failed: {err}")))?;
+        let actual_port = local_addr.port();
+
+        let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+        let static_routes = Arc::clone(&self.static_routes);
+        let dynamic_routes = Arc::clone(&self.dynamic_routes);
+        let dispatch_fn = Arc::new(py_sync_dispatch);
+
+        runtime.spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = &mut shutdown_rx => {
+                        break;
+                    }
+                    accepted = listener.accept() => {
+                        let (stream, _) = match accepted {
+                            Ok(pair) => pair,
+                            Err(_) => continue,
+                        };
+                        let _ = stream.set_nodelay(true);
+                        let io = TokioIo::new(stream);
+                        let static_ref = Arc::clone(&static_routes);
+                        let dynamic_ref = Arc::clone(&dynamic_routes);
+                        let dispatch_ref = Arc::clone(&dispatch_fn);
+
+                        tokio::spawn(async move {
+                            let svc = service_fn(move |req: Request<Incoming>| {
+                                let static_inner = Arc::clone(&static_ref);
+                                let dynamic_inner = Arc::clone(&dynamic_ref);
+                                let dispatch_inner = Arc::clone(&dispatch_ref);
+                                async move {
+                                    handle_hyper_request_sync(
+                                        req,
+                                        static_inner,
+                                        dynamic_inner,
+                                        dispatch_inner,
+                                    )
+                                    .await
+                                }
+                            });
+                            let _ = hyper::server::conn::http1::Builder::new()
+                                .keep_alive(true)
+                                .pipeline_flush(true)
+                                .serve_connection(io, svc)
+                                .await;
+                        });
+                    }
+                }
+            }
+        });
+
+        *guard = Some(ServerState {
+            runtime,
+            shutdown_tx: Some(shutdown_tx),
+            bound_port: actual_port,
+        });
+        Ok(actual_port)
+    }
+
     fn stop(&self, py: Python<'_>) -> PyResult<()> {
         let taken = {
             let mut guard = self
@@ -409,6 +490,124 @@ async fn handle_hyper_request(
             Ok(resp)
         }
         Err(_) => {
+            let mut resp = Response::new(Full::new(Bytes::from_static(b"Internal Server Error")));
+            *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+            Ok(resp)
+        }
+    }
+}
+
+async fn handle_hyper_request_sync(
+    req: Request<Incoming>,
+    static_routes: Arc<HashMap<(String, String), StaticEntry>>,
+    dynamic_routes: Arc<HashMap<String, MatchitRouter<usize>>>,
+    dispatch_fn: Arc<PyObject>,
+) -> Result<Response<Full<Bytes>>, hyper::Error> {
+    let owned_method;
+    let method_str: &str = match static_method_str(req.method()) {
+        Some(s) => s,
+        None => {
+            owned_method = req.method().as_str().to_ascii_uppercase();
+            &owned_method
+        }
+    };
+    let method_owned = method_str.to_string();
+    let path_str = req.uri().path();
+
+    if !static_routes.is_empty() {
+        if let Some(entry) = static_routes.get(&(method_owned.clone(), path_str.to_string())) {
+            let body = if method_str == "HEAD" {
+                Bytes::new()
+            } else {
+                entry.body.clone()
+            };
+            let mut resp = Response::new(Full::new(body));
+            *resp.status_mut() = StatusCode::from_u16(entry.status).unwrap_or(StatusCode::OK);
+            resp.headers_mut()
+                .insert(hyper::header::CONTENT_TYPE, entry.content_type.clone());
+            return Ok(resp);
+        }
+    }
+
+    if !dynamic_routes.is_empty() {
+        let matched_tree = dynamic_routes.get(method_str).or_else(|| {
+            if method_str == "HEAD" {
+                dynamic_routes.get("GET")
+            } else {
+                None
+            }
+        });
+        let found = matched_tree
+            .and_then(|tree| tree.at(path_str).ok())
+            .is_some();
+        if !found {
+            let path_exists = dynamic_routes
+                .values()
+                .any(|tree| tree.at(path_str).is_ok());
+            let status = if path_exists {
+                StatusCode::METHOD_NOT_ALLOWED
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            let mut resp = Response::new(Full::new(Bytes::from_static(b"Not Found")));
+            *resp.status_mut() = status;
+            return Ok(resp);
+        }
+    }
+
+    let (parts, incoming_body) = req.into_parts();
+    let path_owned = parts.uri.path().to_string();
+    let query_bytes = parts.uri.query().unwrap_or("").as_bytes().to_vec();
+    let body_bytes = match incoming_body.collect().await {
+        Ok(collected) => collected.to_bytes(),
+        Err(_) => {
+            let mut resp = Response::new(Full::new(Bytes::from_static(b"Bad Request")));
+            *resp.status_mut() = StatusCode::BAD_REQUEST;
+            return Ok(resp);
+        }
+    };
+
+    let result = tokio::task::spawn_blocking(move || -> PyResult<ResponsePayload> {
+        Python::with_gil(|py| {
+            let py_headers = PyList::empty(py);
+            for (name, value) in parts.headers.iter() {
+                py_headers.append((
+                    PyBytes::new(py, name.as_str().as_bytes()),
+                    PyBytes::new(py, value.as_bytes()),
+                ))?;
+            }
+            let args = PyTuple::new(
+                py,
+                [
+                    method_owned.into_pyobject(py)?.into_any().unbind(),
+                    path_owned.into_pyobject(py)?.into_any().unbind(),
+                    PyBytes::new(py, &query_bytes).into_any().unbind(),
+                    py_headers.into_any().unbind(),
+                    PyBytes::new(py, &body_bytes).into_any().unbind(),
+                ],
+            )?;
+            let reply = dispatch_fn.call1(py, args)?;
+            reply.extract::<ResponsePayload>(py)
+        })
+    })
+    .await;
+
+    match result {
+        Ok(Ok((status, headers, body))) => {
+            let mut resp = Response::new(Full::new(Bytes::from(body)));
+            *resp.status_mut() =
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            for (name, value) in headers {
+                if let (Ok(hn), Ok(hv)) = (
+                    HeaderName::from_bytes(&name),
+                    HeaderValue::from_bytes(&value),
+                ) {
+                    resp.headers_mut().append(hn, hv);
+                }
+            }
+            Ok(resp)
+        }
+        _ => {
             let mut resp = Response::new(Full::new(Bytes::from_static(b"Internal Server Error")));
             *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
             Ok(resp)

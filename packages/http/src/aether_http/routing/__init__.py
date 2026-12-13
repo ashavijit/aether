@@ -80,6 +80,7 @@ class Route:
     pipes: tuple[object, ...] = ()
     response_headers: tuple[tuple[bytes, bytes], ...] = ()
     versions: tuple[str, ...] = ()
+    is_coroutine: bool = False
 
 
 class _TrieNode:
@@ -299,6 +300,7 @@ class Router:
                                     getattr(function, "__aether_response_headers__", ())
                                 ),
                                 versions=route_versions,
+                                is_coroutine=inspect.iscoroutinefunction(function),
                             )
                         )
         return cls(routes)

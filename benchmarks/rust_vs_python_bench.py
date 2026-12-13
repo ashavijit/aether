@@ -77,7 +77,31 @@ class _BenchController:
 
 @Module(controllers=[_BenchController], providers=[_BenchService])
 class _BenchModule:
-    """Root module for TCP keep-alive benchmark."""
+    """Root module for async TCP keep-alive benchmark."""
+
+
+@Controller("/bench")
+class _SyncBenchController:
+    """Synchronous controller exercising zero-asyncio Rust start_sync."""
+
+    def __init__(self, service: _BenchService) -> None:
+        """Inject benchmark service."""
+        self._service = service
+
+    @Get("/ping")
+    def ping(self) -> dict[str, bool]:
+        """Handle static GET synchronously."""
+        return self._service.ping()
+
+    @Post("/echo")
+    def echo(self, payload: Annotated[_BenchPayload, Body()]) -> dict[str, object]:
+        """Handle validated JSON POST synchronously."""
+        return self._service.echo(payload)
+
+
+@Module(controllers=[_SyncBenchController], providers=[_BenchService])
+class _SyncBenchModule:
+    """Root module for zero-asyncio sync benchmark."""
 
 
 def _percentile(sorted_samples: list[float], pct: float) -> float:
@@ -177,6 +201,24 @@ async def main_async(iterations: int) -> None:
     finally:
         await rust_server.close()
 
+    # 2b. Rust Tokio + Hyper Sync Fast Path (ZERO asyncio!)
+    sync_rust_server = RustHttpServer(
+        ASGIAdapter(Application(_SyncBenchModule)), host="127.0.0.1", port=0
+    )
+    await sync_rust_server.start()
+    try:
+        rs_sync_get = await _run_tcp_keepalive(
+            sync_rust_server.bound_port, get_req, iterations
+        )
+        rs_sync_post = await _run_tcp_keepalive(
+            sync_rust_server.bound_port, post_req, iterations
+        )
+        rs_sync_conc = await _run_tcp_concurrent(
+            sync_rust_server.bound_port, get_req, 16, 100
+        )
+    finally:
+        await sync_rust_server.close()
+
     # 3. Rust Edge Static Route (100% Rust, Zero-GIL)
     native_mod = importlib.import_module("aether_native")
     native_server_cls = native_mod.NativeHttpServer
@@ -221,8 +263,12 @@ async def main_async(iterations: int) -> None:
         f"{fmt(py_post)} | {py_conc:,.0f} req/s |"
     )
     print(
-        f"| Aether Rust Bridge (`RustHttpServer`) | {fmt(rs_get)} | "
+        f"| Aether Rust Bridge (`async def`) | {fmt(rs_get)} | "
         f"{fmt(rs_post)} | {rs_conc:,.0f} req/s |"
+    )
+    print(
+        f"| Aether Rust Sync (Zero-`asyncio`) | {fmt(rs_sync_get)} | "
+        f"{fmt(rs_sync_post)} | {rs_sync_conc:,.0f} req/s |"
     )
     print(
         f"| Aether Rust Edge (Zero-GIL Static) | {fmt(edge_get)} | "

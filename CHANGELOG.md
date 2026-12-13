@@ -26,7 +26,7 @@ Package versions are managed independently. Entries name the distributions they 
 - Expanded CI checks (Python 3.12/3.13 matrix, CLI smoke checks, `modular_api` example tests, banned-filename & copyright header PR gates, `uv lock --check`) and added `benchmarks/framework_comparison.py`.
 - Optimized `ValidationPipe` (cached dataclass field/type plans) and `ASGIAdapter` hot paths (skipping `request_context()` when no `Scope.REQUEST` providers exist and reusing singleton pipes/middleware lists), cutting JSON POST memory footprint by ~5x (`75.2 KB` peak) and boosting throughput to `11,321 req/s`.
 - Added `O(1)` static hash-map + segment-trie Radix routing in `Router`, `ASGIAdapter.handle_direct(...)`, built-in HTTP/1.1 keep-alive `AetherHttpServer` (`aether start --engine native`), and optional `orjson` acceleration.
-- Added optional `aether-native` Rust crate (`packages/native/`, `PyO3` + `tokio` + `hyper` + `matchit`) exposing `NativeHttpServer`, `NativeRouter`, `RustHttpServer`, and `aether start --engine rust`.
+- Added optional `aether-native` Rust crate (`packages/native/`, `PyO3` + `tokio` + `hyper` + `matchit`) exposing `NativeHttpServer`, `NativeRouter`, `RustHttpServer`, `aether start --engine rust`, and zero-`asyncio` sync dispatch (`start_sync` / `ASGIAdapter.handle_sync` / `Container.resolve_in_module_sync`).
 
 ## 0.3.0 — unreleased
 

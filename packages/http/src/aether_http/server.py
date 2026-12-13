@@ -311,6 +311,13 @@ class _NativeServerProtocol(Protocol):
         py_dispatch: object,
     ) -> int: ...
 
+    def start_sync(
+        self,
+        host: str,
+        port: int,
+        py_sync_dispatch: object,
+    ) -> int: ...
+
     def stop(self) -> None: ...
 
 
@@ -348,9 +355,32 @@ class RustHttpServer:
                 "install packages/native via maturin"
             ) from error
         await self.adapter._ensure_started()
-        loop = asyncio.get_running_loop()
         server_cls = native_mod.NativeHttpServer
         native_server: _NativeServerProtocol = server_cls()
+
+        if self.adapter.supports_sync_fast_path:
+            adapter = self.adapter
+
+            def _sync_dispatch(
+                method: str,
+                path: str,
+                query: bytes,
+                headers: list[tuple[bytes, bytes]],
+                body: bytes,
+            ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+                return adapter.handle_sync(
+                    method,
+                    path,
+                    query_string=query,
+                    headers=tuple(headers),
+                    body=body,
+                )
+
+            native_server.start_sync(self.host, self.port, _sync_dispatch)
+            self._native = native_server
+            return
+
+        loop = asyncio.get_running_loop()
 
         async def _handle_and_reply(
             method: str,
