@@ -82,6 +82,21 @@ class Route:
     versions: tuple[str, ...] = ()
 
 
+class _TrieNode:
+    """Segment trie node for fast dynamic route resolution."""
+
+    __slots__ = ("methods", "param_child", "param_name", "static_children")
+
+    def __init__(self) -> None:
+        self.static_children: dict[str, _TrieNode] = {}
+        self.param_name: str | None = None
+        self.param_child: _TrieNode | None = None
+        self.methods: dict[str, Route] = {}
+
+
+_EMPTY_PARAMS: dict[str, str] = {}
+
+
 class Router:
     """Match HTTP paths against routes compiled from imported modules."""
 
@@ -99,6 +114,28 @@ class Router:
                 key=lambda item: (-_static_segment_count(item.path), item.path),
             )
         )
+        self._static_routes: dict[str, dict[str, Route]] = {}
+        self._root = _TrieNode()
+        for route in self.routes:
+            if not route.path_parameter_names:
+                bucket = self._static_routes.setdefault(route.path, {})
+                bucket[route.method] = route
+                if route.path != "/":
+                    self._static_routes.setdefault(f"{route.path}/", {})[
+                        route.method
+                    ] = route
+            node = self._root
+            segments = route.path.strip("/").split("/") if route.path != "/" else []
+            for segment in segments:
+                if segment.startswith("{") and segment.endswith("}"):
+                    param_name = segment[1:-1]
+                    if node.param_child is None:
+                        node.param_child = _TrieNode()
+                        node.param_name = param_name
+                    node = node.param_child
+                else:
+                    node = node.static_children.setdefault(segment, _TrieNode())
+            node.methods[route.method] = route
 
     @classmethod
     def from_application(
@@ -269,16 +306,49 @@ class Router:
     def match(self, method: str, path: str) -> tuple[Route, dict[str, str]]:
         """Return the matching route and path values or raise 404/405."""
         method = method.upper()
-        path_matches: list[Route] = []
-        for route in self.routes:
-            matched = route.pattern.fullmatch(path)
-            if matched is None:
-                continue
-            path_matches.append(route)
-            if route.method == method or (method == "HEAD" and route.method == "GET"):
-                return route, matched.groupdict()
-        if path_matches:
-            allowed = sorted({route.method for route in path_matches})
+        static_bucket = self._static_routes.get(path)
+        if static_bucket is not None:
+            matched = static_bucket.get(method) or (
+                static_bucket.get("GET") if method == "HEAD" else None
+            )
+            if matched is not None:
+                return matched, _EMPTY_PARAMS
+
+        segments = path.strip("/").split("/") if path != "/" else []
+        node = self._root
+        param_values: list[str] = []
+        for segment in segments:
+            child = node.static_children.get(segment)
+            if child is not None:
+                node = child
+            elif node.param_child is not None:
+                param_values.append(segment)
+                node = node.param_child
+            else:
+                if static_bucket:
+                    allowed = sorted(static_bucket)
+                    raise HTTPException(
+                        405, f"Method not allowed; allowed: {', '.join(allowed)}"
+                    )
+                raise HTTPException(404, "Not Found")
+
+        matched_dynamic = node.methods.get(method) or (
+            node.methods.get("GET") if method == "HEAD" else None
+        )
+        if matched_dynamic is not None:
+            params = (
+                dict(
+                    zip(matched_dynamic.path_parameter_names, param_values, strict=True)
+                )
+                if param_values
+                else _EMPTY_PARAMS
+            )
+            return matched_dynamic, params
+        if node.methods or static_bucket:
+            allowed_set = set(node.methods)
+            if static_bucket:
+                allowed_set.update(static_bucket)
+            allowed = sorted(allowed_set)
             raise HTTPException(
                 405, f"Method not allowed; allowed: {', '.join(allowed)}"
             )

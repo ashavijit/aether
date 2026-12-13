@@ -127,6 +127,7 @@ from aether_http.responses import (
     StreamingResponse,
     TextResponse,
 )
+from aether_http.server import AetherHttpProtocol, AetherHttpServer, serve_http
 from aether_http.websockets import (
     SubscribeMessage,
     WebSocketGateway,
@@ -142,6 +143,8 @@ __all__ = [
     "APP_PIPE",
     "ASGIAdapter",
     "ASGIApplication",
+    "AetherHttpProtocol",
+    "AetherHttpServer",
     "ApiBearerAuth",
     "ApiExcludeEndpoint",
     "ApiHeader",
@@ -244,4 +247,5 @@ __all__ = [
     "WebSocketRoomManager",
     "WebSocketSession",
     "create_param_decorator",
+    "serve_http",
 ]
