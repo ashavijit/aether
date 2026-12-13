@@ -26,19 +26,23 @@ class DatabaseAdapter(Protocol):
 
     async def execute(self, sql: str, params: Sequence[object] = ()) -> int:
         """Execute a statement and return affected row count."""
+        ...
 
     async def fetch_all(
         self, sql: str, params: Sequence[object] = ()
     ) -> list[dict[str, object]]:
         """Execute a query and return all rows as dictionaries."""
+        ...
 
     async def fetch_one(
         self, sql: str, params: Sequence[object] = ()
     ) -> dict[str, object] | None:
         """Execute a query and return the first row or ``None``."""
+        ...
 
     async def close(self) -> None:
         """Close underlying database connections."""
+        ...
 
 
 class SqliteDatabase:

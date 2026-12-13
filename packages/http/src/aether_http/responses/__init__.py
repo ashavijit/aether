@@ -136,8 +136,9 @@ def _json_default(value: object) -> object:
         return asdict(value)
     if isinstance(value, Enum):
         return value.value
-    if hasattr(value, "model_dump"):
-        return value.model_dump()
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        return model_dump()
     raise TypeError(f"Value of type {type(value).__name__} is not JSON serializable")
 
 

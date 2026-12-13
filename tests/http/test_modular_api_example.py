@@ -50,11 +50,13 @@ class ModularAPIExampleTests(unittest.IsolatedAsyncioTestCase):
             send,
         )
         start, content = outgoing
-        return (
-            int(start["status"]),
-            content["body"],  # type: ignore[return-value]
-            dict(start["headers"]),  # type: ignore[arg-type]
-        )
+        status_val = start["status"]
+        body_val = content["body"]
+        headers_val = start["headers"]
+        assert isinstance(status_val, int)
+        assert isinstance(body_val, bytes)
+        assert isinstance(headers_val, list)
+        return status_val, body_val, dict(headers_val)
 
     async def test_crud_routes_create_read_replace_delete_users(self) -> None:
         """Exercise each CRUD route, including the empty delete response."""

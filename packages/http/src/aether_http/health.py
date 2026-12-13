@@ -22,6 +22,7 @@ class HealthIndicator(Protocol):
 
     def check(self) -> dict[str, object] | Awaitable[dict[str, object]]:
         """Return indicator status details or raise on failure."""
+        ...
 
 
 class HealthCheckService:

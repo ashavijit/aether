@@ -41,9 +41,11 @@ class PermissionsGuard:
 
     def can_activate(self, context: ExecutionContext) -> bool:
         """Return ``True`` when all required permissions are present on the request."""
-        required = (
-            *tuple(getattr(context.get_class(), _PERMISSIONS_ATTR, ())),
-            *tuple(getattr(context.get_handler(), _PERMISSIONS_ATTR, ())),
+        class_perms = getattr(context.get_class(), _PERMISSIONS_ATTR, ())
+        handler_perms = getattr(context.get_handler(), _PERMISSIONS_ATTR, ())
+        required: tuple[str, ...] = (
+            *tuple(str(item) for item in class_perms),
+            *tuple(str(item) for item in handler_perms),
         )
         if not required:
             return True

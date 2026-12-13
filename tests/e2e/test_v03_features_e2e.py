@@ -299,8 +299,12 @@ class V03FeaturesE2ETests(unittest.IsolatedAsyncioTestCase):
                 # 6. MemoryHealthIndicator + DiskHealthIndicator
                 ok_health = await client.get("/v1/items/health/ok")
                 self.assertEqual(ok_health.status_code, 200)
-                self.assertEqual(ok_health.json()["status"], "ok")
+                ok_payload = ok_health.json()
+                assert isinstance(ok_payload, dict)
+                self.assertEqual(ok_payload["status"], "ok")
 
                 fail_health = await client.get("/v1/items/health/fail")
                 self.assertEqual(fail_health.status_code, 503)
-                self.assertEqual(fail_health.json()["status"], "error")
+                fail_payload = fail_health.json()
+                assert isinstance(fail_payload, dict)
+                self.assertEqual(fail_payload["status"], "error")

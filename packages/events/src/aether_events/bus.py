@@ -7,7 +7,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from aether_core import DynamicModule, Module
 from aether_di import Provider
@@ -70,7 +70,7 @@ class EventBus:
                 continue
             event_name = getattr(member, _EVENT_ATTR, None)
             if isinstance(event_name, str):
-                self.subscribe(event_name, member)
+                self.subscribe(event_name, cast(EventListener, member))
 
     async def publish(self, event_name: str, payload: object = None) -> None:
         """Deliver ``payload`` to all listeners registered for ``event_name``."""

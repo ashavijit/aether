@@ -78,6 +78,7 @@ class NativeHttpEngineE2ETests(unittest.IsolatedAsyncioTestCase):
         try:
             # Direct dispatch (static, dynamic, overlapping params, POST, HEAD, 405)
             r_ping = await adapter.handle_direct("GET", "/api/ping")
+            assert isinstance(r_ping, Response)
             self.assertEqual(r_ping.status_code, 200)
             self.assertIn(b'"pong"', r_ping.body)
 
@@ -85,18 +86,21 @@ class NativeHttpEngineE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r_head.status_code, 200)
 
             r_user = await adapter.handle_direct("GET", "/api/users/7")
+            assert isinstance(r_user, Response)
             self.assertEqual(r_user.status_code, 200)
             self.assertIn(b"7", r_user.body)
 
             r_posts = await adapter.handle_direct(
                 "GET", "/api/users/alice/posts", query_string=b"limit=12"
             )
+            assert isinstance(r_posts, Response)
             self.assertEqual(r_posts.status_code, 200)
             self.assertIn(b"12", r_posts.body)
 
             r_post = await adapter.handle_direct(
                 "POST", "/api/echo", body=b'{"message":"fast"}'
             )
+            assert isinstance(r_post, Response)
             self.assertEqual(r_post.status_code, 201)
             self.assertIn(b"fast", r_post.body)
 
