@@ -86,6 +86,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- ci: dispatch aether-released event to aether-docs after PyPI publish (`f4ab9dc`)
 - chore(release): bump version to 0.1.2 (`4aede42`)
 - feat(jobs): add customizable atomic Lua scripts to RedisQueueBackend (`740e34d`)
 - feat(http): add stdlib HS256 JWT auth, scrypt password hashing, JwtAuthGuard & @Public() (#7) (`a24dbae`)
