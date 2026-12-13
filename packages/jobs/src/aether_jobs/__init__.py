@@ -7,10 +7,14 @@ from __future__ import annotations
 __version__ = "0.1.1"
 
 from aether_jobs.backends import (
+    DEFAULT_DEAD_LETTER_LUA,
+    DEFAULT_ENQUEUE_LUA,
+    DEFAULT_POP_LUA,
     InMemoryQueueBackend,
     QueueBackend,
     RedisQueueBackend,
     RedisQueueClient,
+    RedisQueueScripts,
     SqliteQueueBackend,
 )
 from aether_jobs.queue import (
@@ -33,6 +37,9 @@ from aether_jobs.scheduler import (
 __all__ = [
     "__version__",
     "Cron",
+    "DEFAULT_DEAD_LETTER_LUA",
+    "DEFAULT_ENQUEUE_LUA",
+    "DEFAULT_POP_LUA",
     "InMemoryQueueBackend",
     "Interval",
     "Job",
@@ -44,6 +51,7 @@ __all__ = [
     "QueueService",
     "RedisQueueBackend",
     "RedisQueueClient",
+    "RedisQueueScripts",
     "ScheduleModule",
     "ScheduledJob",
     "SchedulerService",

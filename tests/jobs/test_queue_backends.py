@@ -19,6 +19,7 @@ from aether_jobs import (
     QueueModule,
     QueueService,
     RedisQueueBackend,
+    RedisQueueScripts,
     SqliteQueueBackend,
 )
 from aether_testing import TestApplication
@@ -54,6 +55,25 @@ class FakeAsyncRedis:
 
     async def aclose(self) -> None:
         self.closed = True
+
+
+class FakeLuaRedis(FakeAsyncRedis):
+    """Fake async Redis client recording Lua ``EVAL`` invocations."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.eval_calls: list[tuple[str, int, tuple[str | int, ...]]] = []
+
+    async def eval(
+        self, script: str, numkeys: int, *keys_and_args: str | int
+    ) -> object:
+        self.eval_calls.append((script, numkeys, keys_and_args))
+        key = str(keys_and_args[0])
+        if "ENQUEUE" in script or "RPUSH" in script:
+            return await self.rpush(key, str(keys_and_args[1]))
+        if "POP" in script or "LPOP" in script:
+            return await self.lpop(key)
+        return "custom-ok"
 
 
 class QueueBackendTests(unittest.IsolatedAsyncioTestCase):
@@ -161,6 +181,45 @@ class QueueBackendTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(done.wait(), timeout=2.0)
 
         self.assertEqual(sorted(int(str(item)) for item in seen), [0, 1, 2, 3])
+
+    async def test_redis_backend_custom_lua_scripts(self) -> None:
+        redis = FakeLuaRedis()
+        scripts = RedisQueueScripts(
+            enqueue="-- ENQUEUE\nreturn redis.call('RPUSH', KEYS[1], ARGV[1])",
+            pop="-- POP\nreturn redis.call('LPOP', KEYS[1])",
+            dead_letter="-- ENQUEUE DLQ\nreturn redis.call('RPUSH', KEYS[1], ARGV[1])",
+            custom={"dedup_push": "return 'custom-ok'"},
+        )
+        backend = RedisQueueBackend(redis, prefix="app:q", scripts=scripts)
+        self.assertIs(backend.scripts, scripts)
+
+        service = QueueService(backend=backend)
+        await service.enqueue("emails", "welcome", {"to": "grace@example.com"})
+        self.assertEqual(await backend.size("emails"), 1)
+
+        job = await service.process_next("emails")
+        self.assertIsNotNone(job)
+        assert job is not None
+        self.assertEqual(job.status, JobStatus.DEAD_LETTER)
+        self.assertEqual(len(await backend.dead_letters("emails")), 1)
+
+        result = await backend.run_script(
+            "dedup_push", keys=("app:q:emails",), args=("job_1",)
+        )
+        self.assertEqual(result, "custom-ok")
+
+        backend.register_script("ping_lua", "return 'custom-ok'")
+        self.assertEqual(
+            await backend.run_script("ping_lua", keys=("app:q:emails",)),
+            "custom-ok",
+        )
+        with self.assertRaises(KeyError):
+            await backend.run_script("missing")
+        with self.assertRaises(ValueError):
+            backend.register_script("", "")
+
+        # Ensure push, pop, dead_letter, and custom scripts all invoked EVAL.
+        self.assertGreaterEqual(len(redis.eval_calls), 5)
 
 
 if __name__ == "__main__":

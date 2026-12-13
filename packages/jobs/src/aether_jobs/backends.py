@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import deque
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -225,18 +227,77 @@ class RedisQueueClient(Protocol):
         ...
 
 
+DEFAULT_ENQUEUE_LUA = "return redis.call('RPUSH', KEYS[1], ARGV[1])"
+DEFAULT_POP_LUA = "return redis.call('LPOP', KEYS[1])"
+DEFAULT_DEAD_LETTER_LUA = "return redis.call('RPUSH', KEYS[1], ARGV[1])"
+
+
+@dataclass(frozen=True, slots=True)
+class RedisQueueScripts:
+    """Customizable atomic Lua scripts executed by ``RedisQueueBackend``."""
+
+    enqueue: str = DEFAULT_ENQUEUE_LUA
+    pop: str = DEFAULT_POP_LUA
+    dead_letter: str = DEFAULT_DEAD_LETTER_LUA
+    custom: Mapping[str, str] = field(default_factory=dict)
+
+
 class RedisQueueBackend:
-    """Redis-backed FIFO queue storing JSON-encoded jobs in Redis lists."""
+    """Redis-backed FIFO queue with optional atomic, customizable Lua scripts."""
 
     def __init__(
         self,
         client: RedisQueueClient,
         *,
         prefix: str = "aether:queue",
+        scripts: RedisQueueScripts | None = None,
     ) -> None:
-        """Wrap an async Redis client using ``prefix`` for list keys."""
+        """Wrap an async Redis client using ``prefix`` and optional Lua ``scripts``."""
         self._client = client
         self._prefix = prefix.rstrip(":")
+        self._scripts = scripts
+        self._custom_scripts: dict[str, str] = (
+            dict(scripts.custom) if scripts is not None else {}
+        )
+
+    @property
+    def scripts(self) -> RedisQueueScripts | None:
+        """Return the configured ``RedisQueueScripts``, if any."""
+        return self._scripts
+
+    def register_script(self, name: str, script: str) -> None:
+        """Register or replace a named custom Lua script on this backend."""
+        cleaned = name.strip()
+        if not cleaned or not script.strip():
+            raise ValueError("Script name and Lua body must not be empty")
+        self._custom_scripts[cleaned] = script
+
+    async def run_script(
+        self,
+        name: str,
+        *,
+        keys: Sequence[str] = (),
+        args: Sequence[str | int] = (),
+    ) -> object:
+        """Execute a registered custom Lua script atomically via Redis ``EVAL``."""
+        script = self._custom_scripts.get(name)
+        if script is None:
+            raise KeyError(f"Unknown custom Lua script: {name!r}")
+        return await self._eval_lua(script, keys, args)
+
+    async def _eval_lua(
+        self,
+        script: str,
+        keys: Sequence[str],
+        args: Sequence[str | int],
+    ) -> object:
+        eval_fn = getattr(self._client, "eval", None)
+        if not callable(eval_fn):
+            raise RuntimeError("Redis client does not support Lua EVAL")
+        outcome = eval_fn(script, len(keys), *keys, *args)
+        if hasattr(outcome, "__await__"):
+            return await outcome
+        return outcome
 
     def _queue_key(self, queue: str) -> str:
         return f"{self._prefix}:{queue}"
@@ -245,15 +306,29 @@ class RedisQueueBackend:
         return f"{self._prefix}:{queue}:dlq"
 
     async def push(self, queue: str, job: Job) -> None:
-        """Push serialized ``job`` to the Redis list for ``queue``."""
-        await self._client.rpush(self._queue_key(queue), _serialize_job(job))
+        """Push serialized ``job`` to the Redis list (via Lua when configured)."""
+        payload = _serialize_job(job)
+        key = self._queue_key(queue)
+        if self._scripts is not None:
+            await self._eval_lua(self._scripts.enqueue, (key,), (payload,))
+            return
+        await self._client.rpush(key, payload)
 
     async def pop(self, queue: str) -> Job | None:
-        """Pop and deserialize the head job from Redis list ``queue``."""
-        raw = await self._client.lpop(self._queue_key(queue))
+        """Pop and deserialize the head job (via Lua when configured)."""
+        key = self._queue_key(queue)
+        if self._scripts is not None:
+            raw = await self._eval_lua(self._scripts.pop, (key,), ())
+        else:
+            raw = await self._client.lpop(key)
         if raw is None:
             return None
-        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        if isinstance(raw, bytes):
+            text = raw.decode("utf-8")
+        elif isinstance(raw, str):
+            text = raw
+        else:
+            raise TypeError(f"Expected str or bytes from Redis pop, got {type(raw)}")
         return _deserialize_job(text)
 
     async def size(self, queue: str) -> int:
@@ -262,7 +337,12 @@ class RedisQueueBackend:
 
     async def add_dead_letter(self, queue: str, job: Job) -> None:
         """Push serialized dead-letter ``job`` to the Redis DLQ list."""
-        await self._client.rpush(self._dlq_key(queue), _serialize_job(job))
+        payload = _serialize_job(job)
+        key = self._dlq_key(queue)
+        if self._scripts is not None:
+            await self._eval_lua(self._scripts.dead_letter, (key,), (payload,))
+            return
+        await self._client.rpush(key, payload)
 
     async def dead_letters(self, queue: str) -> list[Job]:
         """Fetch all dead-lettered jobs from Redis for ``queue``."""
@@ -290,9 +370,13 @@ class RedisQueueBackend:
 
 
 __all__ = [
+    "DEFAULT_DEAD_LETTER_LUA",
+    "DEFAULT_ENQUEUE_LUA",
+    "DEFAULT_POP_LUA",
     "InMemoryQueueBackend",
     "QueueBackend",
     "RedisQueueBackend",
     "RedisQueueClient",
+    "RedisQueueScripts",
     "SqliteQueueBackend",
 ]
