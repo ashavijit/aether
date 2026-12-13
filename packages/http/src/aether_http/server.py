@@ -8,6 +8,7 @@ import asyncio
 import email.utils
 import http
 import importlib
+import socket
 import time
 from typing import Protocol
 
@@ -51,9 +52,15 @@ class AetherHttpProtocol(asyncio.Protocol):
         self._tasks: set[asyncio.Task[None]] = set()
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
-        """Record the accepted client TCP transport."""
+        """Record the accepted client TCP transport and enable TCP_NODELAY."""
         if isinstance(transport, asyncio.Transport):
             self._transport = transport
+            sock = transport.get_extra_info("socket")
+            if sock is not None:
+                try:
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except OSError:
+                    pass
 
     def data_received(self, data: bytes) -> None:
         """Accumulate incoming TCP bytes and dispatch complete HTTP/1.1 frames."""
