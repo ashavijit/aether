@@ -10,17 +10,31 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::header::{HeaderName, HeaderValue};
 use hyper::service::service_fn;
-use hyper::{Request, Response, StatusCode};
+use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use matchit::Router as MatchitRouter;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList};
+use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
 type HeaderPairs = Vec<(Vec<u8>, Vec<u8>)>;
 type ResponsePayload = (u16, HeaderPairs, Vec<u8>);
+
+#[inline]
+fn static_method_str(method: &Method) -> Option<&'static str> {
+    match *method {
+        Method::GET => Some("GET"),
+        Method::POST => Some("POST"),
+        Method::PUT => Some("PUT"),
+        Method::PATCH => Some("PATCH"),
+        Method::DELETE => Some("DELETE"),
+        Method::HEAD => Some("HEAD"),
+        Method::OPTIONS => Some("OPTIONS"),
+        _ => None,
+    }
+}
 
 #[pyclass]
 pub struct NativeRouter {
@@ -107,6 +121,7 @@ struct ServerState {
 #[pyclass]
 pub struct NativeHttpServer {
     static_routes: Arc<HashMap<(String, String), StaticEntry>>,
+    dynamic_routes: Arc<HashMap<String, MatchitRouter<usize>>>,
     state: Mutex<Option<ServerState>>,
 }
 
@@ -116,6 +131,7 @@ impl NativeHttpServer {
     fn new() -> Self {
         Self {
             static_routes: Arc::new(HashMap::new()),
+            dynamic_routes: Arc::new(HashMap::new()),
             state: Mutex::new(None),
         }
     }
@@ -140,6 +156,15 @@ impl NativeHttpServer {
                 content_type: ct,
             },
         );
+        Ok(())
+    }
+
+    fn add_dynamic_route(&mut self, method: &str, path: &str, route_id: usize) -> PyResult<()> {
+        let map = Arc::get_mut(&mut self.dynamic_routes)
+            .ok_or_else(|| PyRuntimeError::new_err("Cannot modify routes after start"))?;
+        let tree = map.entry(method.to_ascii_uppercase()).or_default();
+        tree.insert(path, route_id)
+            .map_err(|err| PyValueError::new_err(format!("Invalid route {path}: {err}")))?;
         Ok(())
     }
 
@@ -183,6 +208,7 @@ impl NativeHttpServer {
 
         let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
         let static_routes = Arc::clone(&self.static_routes);
+        let dynamic_routes = Arc::clone(&self.dynamic_routes);
         let call_soon = Arc::new(call_soon_threadsafe);
         let dispatch_fn = Arc::new(py_dispatch);
 
@@ -197,20 +223,24 @@ impl NativeHttpServer {
                             Ok(pair) => pair,
                             Err(_) => continue,
                         };
+                        let _ = stream.set_nodelay(true);
                         let io = TokioIo::new(stream);
                         let static_ref = Arc::clone(&static_routes);
+                        let dynamic_ref = Arc::clone(&dynamic_routes);
                         let call_soon_ref = Arc::clone(&call_soon);
                         let dispatch_ref = Arc::clone(&dispatch_fn);
 
                         tokio::spawn(async move {
                             let svc = service_fn(move |req: Request<Incoming>| {
                                 let static_inner = Arc::clone(&static_ref);
+                                let dynamic_inner = Arc::clone(&dynamic_ref);
                                 let call_soon_inner = Arc::clone(&call_soon_ref);
                                 let dispatch_inner = Arc::clone(&dispatch_ref);
                                 async move {
                                     handle_hyper_request(
                                         req,
                                         static_inner,
+                                        dynamic_inner,
                                         call_soon_inner,
                                         dispatch_inner,
                                     )
@@ -219,6 +249,7 @@ impl NativeHttpServer {
                             });
                             let _ = hyper::server::conn::http1::Builder::new()
                                 .keep_alive(true)
+                                .pipeline_flush(true)
                                 .serve_connection(io, svc)
                                 .await;
                         });
@@ -258,36 +289,63 @@ impl NativeHttpServer {
 async fn handle_hyper_request(
     req: Request<Incoming>,
     static_routes: Arc<HashMap<(String, String), StaticEntry>>,
+    dynamic_routes: Arc<HashMap<String, MatchitRouter<usize>>>,
     call_soon: Arc<PyObject>,
     dispatch_fn: Arc<PyObject>,
 ) -> Result<Response<Full<Bytes>>, hyper::Error> {
-    let method = req.method().as_str().to_ascii_uppercase();
-    let path = req.uri().path().to_string();
+    let owned_method;
+    let method_str: &str = match static_method_str(req.method()) {
+        Some(s) => s,
+        None => {
+            owned_method = req.method().as_str().to_ascii_uppercase();
+            &owned_method
+        }
+    };
+    let path = req.uri().path();
 
-    if let Some(entry) = static_routes.get(&(method.clone(), path.clone())) {
-        let body = if method == "HEAD" {
-            Bytes::new()
-        } else {
-            entry.body.clone()
-        };
-        let mut resp = Response::new(Full::new(body));
-        *resp.status_mut() =
-            StatusCode::from_u16(entry.status).unwrap_or(StatusCode::OK);
-        resp.headers_mut()
-            .insert(hyper::header::CONTENT_TYPE, entry.content_type.clone());
-        return Ok(resp);
+    if !static_routes.is_empty() {
+        if let Some(entry) = static_routes.get(&(method_str.to_string(), path.to_string())) {
+            let body = if method_str == "HEAD" {
+                Bytes::new()
+            } else {
+                entry.body.clone()
+            };
+            let mut resp = Response::new(Full::new(body));
+            *resp.status_mut() =
+                StatusCode::from_u16(entry.status).unwrap_or(StatusCode::OK);
+            resp.headers_mut()
+                .insert(hyper::header::CONTENT_TYPE, entry.content_type.clone());
+            return Ok(resp);
+        }
     }
 
-    let query = req.uri().query().unwrap_or("").as_bytes().to_vec();
-    let mut raw_headers: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(req.headers().len());
-    for (name, value) in req.headers().iter() {
-        raw_headers.push((
-            name.as_str().as_bytes().to_vec(),
-            value.as_bytes().to_vec(),
-        ));
+    if !dynamic_routes.is_empty() {
+        let matched_tree = dynamic_routes.get(method_str).or_else(|| {
+            if method_str == "HEAD" {
+                dynamic_routes.get("GET")
+            } else {
+                None
+            }
+        });
+        let found = matched_tree.and_then(|tree| tree.at(path).ok()).is_some();
+        if !found {
+            let path_exists = dynamic_routes.values().any(|tree| tree.at(path).is_ok());
+            let status = if path_exists {
+                StatusCode::METHOD_NOT_ALLOWED
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            let mut resp = Response::new(Full::new(Bytes::from_static(b"Not Found")));
+            *resp.status_mut() = status;
+            return Ok(resp);
+        }
     }
-    let body_bytes = match req.into_body().collect().await {
-        Ok(collected) => collected.to_bytes().to_vec(),
+
+    let (parts, incoming_body) = req.into_parts();
+    let path_owned = parts.uri.path();
+    let query_bytes = parts.uri.query().unwrap_or("").as_bytes();
+    let body_bytes = match incoming_body.collect().await {
+        Ok(collected) => collected.to_bytes(),
         Err(_) => {
             let mut resp = Response::new(Full::new(Bytes::from_static(b"Bad Request")));
             *resp.status_mut() = StatusCode::BAD_REQUEST;
@@ -297,28 +355,32 @@ async fn handle_hyper_request(
 
     let (tx, rx) = oneshot::channel::<ResponsePayload>();
     let enqueue_result: PyResult<()> = Python::with_gil(|py| {
-        let py_headers = PyList::new(
-            py,
-            raw_headers.iter().map(|(k, v)| (PyBytes::new(py, k), PyBytes::new(py, v))),
-        )?;
+        let py_headers = PyList::empty(py);
+        for (name, value) in parts.headers.iter() {
+            py_headers.append((
+                PyBytes::new(py, name.as_str().as_bytes()),
+                PyBytes::new(py, value.as_bytes()),
+            ))?;
+        }
         let sender = Py::new(
             py,
             NativeReplySender {
                 tx: Mutex::new(Some(tx)),
             },
         )?;
-        call_soon.call1(
+        let args = PyTuple::new(
             py,
-            (
+            [
                 dispatch_fn.clone_ref(py),
-                method,
-                path,
-                PyBytes::new(py, &query),
-                py_headers,
-                PyBytes::new(py, &body_bytes),
-                sender,
-            ),
+                method_str.into_pyobject(py)?.into_any().unbind(),
+                path_owned.into_pyobject(py)?.into_any().unbind(),
+                PyBytes::new(py, query_bytes).into_any().unbind(),
+                py_headers.into_any().unbind(),
+                PyBytes::new(py, &body_bytes).into_any().unbind(),
+                sender.into_any(),
+            ],
         )?;
+        call_soon.call1(py, args)?;
         Ok(())
     });
 
