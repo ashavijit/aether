@@ -189,7 +189,9 @@ impl NativeHttpServer {
             .lock()
             .map_err(|_| PyRuntimeError::new_err("Server mutex poisoned"))?;
         if guard.is_some() {
-            return Err(PyRuntimeError::new_err("NativeHttpServer is already running"));
+            return Err(PyRuntimeError::new_err(
+                "NativeHttpServer is already running",
+            ));
         }
 
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -279,7 +281,9 @@ impl NativeHttpServer {
                 let _ = tx.send(());
             }
             py.allow_threads(|| {
-                state.runtime.shutdown_timeout(std::time::Duration::from_secs(2));
+                state
+                    .runtime
+                    .shutdown_timeout(std::time::Duration::from_secs(2));
             });
         }
         Ok(())
@@ -311,8 +315,7 @@ async fn handle_hyper_request(
                 entry.body.clone()
             };
             let mut resp = Response::new(Full::new(body));
-            *resp.status_mut() =
-                StatusCode::from_u16(entry.status).unwrap_or(StatusCode::OK);
+            *resp.status_mut() = StatusCode::from_u16(entry.status).unwrap_or(StatusCode::OK);
             resp.headers_mut()
                 .insert(hyper::header::CONTENT_TYPE, entry.content_type.clone());
             return Ok(resp);

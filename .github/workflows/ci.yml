@@ -22,8 +22,21 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
       - name: Sync workspace and dev tools
         run: uv sync --all-packages --all-extras --group dev
+
+      - name: Check Rust formatting and Clippy lints
+        run: |
+          cargo fmt --manifest-path packages/native/Cargo.toml -- --check
+          cargo clippy --manifest-path packages/native/Cargo.toml --all-targets -- -D warnings
+
+      - name: Build aether-native Rust extension
+        run: uv run --with maturin maturin develop --manifest-path packages/native/Cargo.toml --release
 
       - name: Check formatting with Ruff
         run: uv run ruff format --check packages tests examples scripts benchmarks
