@@ -32,6 +32,14 @@ python3 scripts/check.py
 - [Public API Reference](docs/reference/public-api.md)
 - [Core and DI Guide](docs/guides/core.md)
 - [HTTP and OpenAPI Guide](docs/guides/http.md)
+- [Ecosystem, Pipes, Events, Jobs & WebSockets](docs/guides/ecosystem.md)
 - [Configuration and CLI Guide](docs/guides/configuration-and-cli.md)
 - [Editor Setup](docs/guides/editor-setup.md)
 - See [BUILD_PLAN.md](BUILD_PLAN.md), [STRUCTURE_AND_FEATURES.md](STRUCTURE_AND_FEATURES.md), and [AGENTS.md](AGENTS.md) before making framework changes.
+
+## Community & Open Source
+
+- [Contributing Guide](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security Policy](SECURITY.md)
+- [License (MIT)](LICENSE)

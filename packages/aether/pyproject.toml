@@ -17,6 +17,20 @@ server = ["aether-http[server]>=0.1.0"]
 testing = ["aether-testing>=0.1.0"]
 config = ["aether-config>=0.1.0"]
 cli = ["aether-cli>=0.1.0"]
+events = ["aether-events>=0.1.0"]
+jobs = ["aether-jobs>=0.1.0"]
+database = ["aether-database>=0.1.0"]
+redis = ["aether-redis>=0.1.0"]
+all = [
+    "aether-http[server]>=0.1.0",
+    "aether-testing>=0.1.0",
+    "aether-config>=0.1.0",
+    "aether-cli>=0.1.0",
+    "aether-events>=0.1.0",
+    "aether-jobs>=0.1.0",
+    "aether-database>=0.1.0",
+    "aether-redis>=0.1.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

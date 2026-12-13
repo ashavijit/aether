@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from aether_core import DynamicModule, Module
+from aether_di import Provider
 
 HandlerT = TypeVar("HandlerT", bound=Callable[..., object])
 
@@ -141,14 +142,34 @@ class EventsModule:
     def for_root(
         cls,
         *,
-        listeners: Sequence[object] = (),
+        listeners: Sequence[type] = (),
         global_module: bool = True,
     ) -> DynamicModule:
-        """Configure ``EventsModule`` dynamically with optional listener providers."""
+        """Configure ``EventsModule`` dynamically with auto-registered listeners."""
+        providers: list[object] = list(listeners)
+        if listeners:
+
+            def _make_registrar(
+                event_bus: EventBus,
+                message_bus: MessageBus,
+                *instances: object,
+            ) -> object:
+                for instance in instances:
+                    event_bus.register_handlers(instance)
+                    message_bus.register_handlers(instance)
+                return object()
+
+            providers.append(
+                Provider(
+                    provide=object(),
+                    use_factory=_make_registrar,
+                    inject=(EventBus, MessageBus, *listeners),
+                )
+            )
         return DynamicModule(
             module=cls,
-            providers=tuple(listeners),
-            exports=(),
+            providers=tuple(providers),
+            exports=tuple(listeners),
             global_module=global_module,
         )
 

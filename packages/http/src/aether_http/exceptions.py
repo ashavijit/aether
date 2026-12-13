@@ -2,6 +2,8 @@
 # Version: 0.1.0
 """Errors used by the HTTP request pipeline."""
 
+from __future__ import annotations
+
 
 class HTTPException(Exception):
     """An expected HTTP error with a status code and client-safe detail."""
@@ -15,9 +17,69 @@ class HTTPException(Exception):
         self.detail = detail
 
 
+class BadRequestException(HTTPException):
+    """HTTP 400 Bad Request exception."""
+
+    def __init__(self, detail: str = "Bad Request") -> None:
+        """Create an HTTP 400 error."""
+        super().__init__(400, detail)
+
+
+class UnauthorizedException(HTTPException):
+    """HTTP 401 Unauthorized exception."""
+
+    def __init__(self, detail: str = "Unauthorized") -> None:
+        """Create an HTTP 401 error."""
+        super().__init__(401, detail)
+
+
+class ForbiddenException(HTTPException):
+    """HTTP 403 Forbidden exception."""
+
+    def __init__(self, detail: str = "Forbidden") -> None:
+        """Create an HTTP 403 error."""
+        super().__init__(403, detail)
+
+
+class NotFoundException(HTTPException):
+    """HTTP 404 Not Found exception."""
+
+    def __init__(self, detail: str = "Not Found") -> None:
+        """Create an HTTP 404 error."""
+        super().__init__(404, detail)
+
+
+class ConflictException(HTTPException):
+    """HTTP 409 Conflict exception."""
+
+    def __init__(self, detail: str = "Conflict") -> None:
+        """Create an HTTP 409 error."""
+        super().__init__(409, detail)
+
+
 class RequestValidationError(HTTPException):
     """Raised when path, query, header, or body data fails type conversion."""
 
     def __init__(self, detail: str) -> None:
         """Create an HTTP 422 request validation error."""
         super().__init__(422, detail)
+
+
+class InternalServerErrorException(HTTPException):
+    """HTTP 500 Internal Server Error exception."""
+
+    def __init__(self, detail: str = "Internal Server Error") -> None:
+        """Create an HTTP 500 error."""
+        super().__init__(500, detail)
+
+
+__all__ = [
+    "BadRequestException",
+    "ConflictException",
+    "ForbiddenException",
+    "HTTPException",
+    "InternalServerErrorException",
+    "NotFoundException",
+    "RequestValidationError",
+    "UnauthorizedException",
+]

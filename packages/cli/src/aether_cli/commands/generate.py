@@ -311,6 +311,35 @@ def _component_template(
                 "        )"
             ),
         )
+    if kind == "pipe":
+        return (
+            "from aether import Injectable\nfrom aether_http import ArgumentMetadata",
+            f"@Injectable()\nclass {class_name}:",
+            (
+                "    def transform(\n"
+                "        self, value: object, metadata: ArgumentMetadata\n"
+                "    ) -> object:\n"
+                '        """Validate or transform one bound parameter."""\n'
+                "        return value"
+            ),
+        )
+    if kind == "gateway":
+        return (
+            "from aether_http import (\n"
+            "    SubscribeMessage,\n"
+            "    WebSocketGateway,\n"
+            "    WebSocketSession,\n"
+            ")",
+            f'@WebSocketGateway("/ws/{normalized}")\nclass {class_name}:',
+            (
+                '    @SubscribeMessage("ping")\n'
+                "    async def on_ping(\n"
+                "        self, session: WebSocketSession, data: object\n"
+                "    ) -> dict[str, object]:\n"
+                '        """Handle incoming ping frames."""\n'
+                '        return {"event": "pong", "data": data}'
+            ),
+        )
     return (
         "from collections.abc import Awaitable, Callable\n"
         "from aether_http import Middleware",

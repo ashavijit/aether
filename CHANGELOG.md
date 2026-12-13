@@ -5,7 +5,7 @@
 
 Package versions are managed independently. Entries name the distributions they apply to.
 
-## 0.1.0 — unreleased
+## 0.1.0 — 2026-12-13
 
 ### Added
 
@@ -18,6 +18,12 @@ Package versions are managed independently. Entries name the distributions they 
 - `aether-config`: typed JSON settings and prefixed environment overrides.
 - `aether-cli`: project config checking, app inspection, generators, server commands,
   and versioned dependency-lock handling.
+- `aether-events`: in-process `EventBus` (`@OnEvent`), `MessageBus` (`@MessagePattern`), and `EventsModule.for_root()`.
+- `aether-jobs`: `SchedulerService` (`@Interval`) and `ScheduleModule.for_root()`.
+- `aether-database`: `DatabaseAdapter` protocol, async `SqliteDatabase`, and `DatabaseModule.for_root()` / `for_root_async()`.
+- `aether-redis`: `CacheStore` protocol, `InMemoryCacheStore`, and `RedisModule.for_root()` / `for_root_async()`.
+- `DynamicModule`, `@SetMetadata`, `Reflector`, `ExecutionContext`, `ValidationPipe` (with Pydantic `model_validate` support), `@UsePipes`, `CORSMiddleware`, `RedirectResponse`, `max_body_bytes` protection, `ASGIAdapter.set_global_prefix()`, `HealthCheckService`, built-in HTTP exceptions (`BadRequestException`, `UnauthorizedException`, `ForbiddenException`, `NotFoundException`, `ConflictException`, `InternalServerErrorException`), and `@WebSocketGateway` / `@SubscribeMessage`.
+- `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, GitHub issue/PR templates, `benchmarks/di_and_http_bench.py`, and PR CI workflow.
 - Modular hello-world and feature-oriented CRUD API examples.
 
 ### Changed

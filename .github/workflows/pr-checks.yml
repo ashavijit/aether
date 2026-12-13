@@ -1,0 +1,28 @@
+name: PR Checks
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  pr-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify CHANGELOG.md updated
+        run: |
+          if ! git diff --name-only origin/${{ github.base_ref }}...HEAD | grep -qx "CHANGELOG.md"; then
+            echo "::error::Please update CHANGELOG.md in this pull request."
+            exit 1
+          fi
+
+      - name: Verify zero typing.Any in diff
+        run: |
+          if git diff origin/${{ github.base_ref }}...HEAD -- packages examples | grep -E '^\+.*\bAny\b'; then
+            echo "::error::typing.Any is not allowed in packages/ or examples/."
+            exit 1
+          fi

@@ -66,6 +66,8 @@ class ASGIAdapter:
         docs_url: str | None = "/docs",
         redoc_url: str | None = "/redoc",
         openapi_url: str | None = "/openapi.json",
+        max_body_bytes: int = 10 * 1024 * 1024,
+        global_prefix: str = "",
     ) -> None:
         """Wrap an application and configure API and interactive docs URLs."""
         if (docs_url or redoc_url) and not openapi_url:
@@ -77,6 +79,8 @@ class ASGIAdapter:
         self.docs_url = _normalize_docs_path(docs_url)
         self.redoc_url = _normalize_docs_path(redoc_url)
         self.openapi_url = _normalize_docs_path(openapi_url)
+        self.max_body_bytes = max_body_bytes
+        self.global_prefix = _normalize_global_prefix(global_prefix)
         self._openapi_config = OpenAPIConfig(
             title=self.title,
             version=self.version,
@@ -91,6 +95,11 @@ class ASGIAdapter:
     def use(self, middleware: type | object) -> ASGIAdapter:
         """Register HTTP middleware in request order and return this adapter."""
         self._middlewares.append(middleware)
+        return self
+
+    def set_global_prefix(self, prefix: str) -> ASGIAdapter:
+        """Set a global URL prefix (for example ``'/api/v1'``) for all routes."""
+        self.global_prefix = _normalize_global_prefix(prefix)
         return self
 
     async def __call__(
@@ -154,7 +163,10 @@ class ASGIAdapter:
     ) -> None:
         try:
             await self._ensure_started()
-            request = Request(scope=scope, body=await _read_body(receive))
+            request = Request(
+                scope=scope,
+                body=await _read_body(receive, max_bytes=self.max_body_bytes),
+            )
             async with self.application.container.request_context():
                 response = await self._dispatch_with_middleware(request)
         except HTTPException as error:
@@ -181,7 +193,9 @@ class ASGIAdapter:
                     "ASGI adapter requires an unstarted or running application"
                 )
             try:
-                router = Router.from_application(self.application)
+                router = Router.from_application(
+                    self.application, prefix=self.global_prefix
+                )
                 reserved_paths = {
                     path
                     for path in (self.docs_url, self.redoc_url, self.openapi_url)
@@ -505,7 +519,14 @@ def _to_response(value: object, default_status: int = 200) -> Response:
     return JSONResponse(value, status_code=default_status)
 
 
-async def _read_body(receive: ASGIReceive) -> bytes:
+def _normalize_global_prefix(prefix: str) -> str:
+    stripped = prefix.strip("/")
+    return f"/{stripped}" if stripped else ""
+
+
+async def _read_body(
+    receive: ASGIReceive, *, max_bytes: int = 10 * 1024 * 1024
+) -> bytes:
     chunks = bytearray()
     while True:
         message = await receive()
@@ -515,6 +536,8 @@ async def _read_body(receive: ASGIReceive) -> bytes:
             continue
         body = message.get("body", b"")
         if isinstance(body, bytes):
+            if len(chunks) + len(body) > max_bytes:
+                raise HTTPException(413, "Payload Too Large")
             chunks.extend(body)
         if not message.get("more_body", False):
             break

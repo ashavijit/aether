@@ -83,25 +83,32 @@ class Router:
         )
 
     @classmethod
-    def from_application(cls, application: Application) -> Router:
+    def from_application(
+        cls,
+        application: Application,
+        *,
+        prefix: str = "",
+    ) -> Router:
         """Compile route declarations from the application's module graph."""
-        return cls.from_graph(application.graph)
+        return cls.from_graph(application.graph, prefix=prefix)
 
     @classmethod
-    def from_graph(cls, graph: ModuleGraph) -> Router:
+    def from_graph(cls, graph: ModuleGraph, *, prefix: str = "") -> Router:
         """Compile route declarations from a ``ModuleGraph``."""
-        return cls._compile(graph.modules, graph.metadata_for)
+        return cls._compile(graph.modules, graph.metadata_for, prefix=prefix)
 
     @classmethod
-    def from_modules(cls, modules: Sequence[type]) -> Router:
+    def from_modules(cls, modules: Sequence[type], *, prefix: str = "") -> Router:
         """Compile route declarations from an already discovered module graph."""
-        return cls._compile(modules, module_metadata)
+        return cls._compile(modules, module_metadata, prefix=prefix)
 
     @classmethod
     def _compile(
         cls,
         modules: Sequence[type],
         metadata_lookup: Callable[[type], ModuleMetadata],
+        *,
+        prefix: str = "",
     ) -> Router:
         routes: list[Route] = []
         for module in modules:
@@ -128,7 +135,8 @@ class Router:
                     if not isinstance(route_metadata, RouteMetadata):
                         continue
                     full_path = _join_path(
-                        controller_metadata.prefix, route_metadata.path
+                        _join_path(prefix, controller_metadata.prefix),
+                        route_metadata.path,
                     )
                     pattern, path_names = _compile_path(full_path)
                     parameters = _compile_parameters(function, path_names)

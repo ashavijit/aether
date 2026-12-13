@@ -22,13 +22,19 @@ jobs:
         run: uv sync --all-packages --all-extras --group dev
 
       - name: Check formatting with Ruff
-        run: uv run ruff format --check packages tests examples scripts
+        run: uv run ruff format --check packages tests examples scripts benchmarks
 
       - name: Lint with Ruff
-        run: uv run ruff check packages tests examples scripts
+        run: uv run ruff check packages tests examples scripts benchmarks
 
       - name: Type-check with mypy
         run: uv run mypy
 
       - name: Run unit, architecture, and E2E tests
         run: uv run python -m unittest discover -s tests -t . -v
+
+      - name: Smoke-test benchmark
+        run: uv run python benchmarks/di_and_http_bench.py --smoke
+
+      - name: Build all workspace distributions
+        run: uv build --all-packages

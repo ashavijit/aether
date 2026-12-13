@@ -16,13 +16,19 @@ from aether import (
 from aether_database import DatabaseAdapter, DatabaseModule
 from aether_events import EventBus, EventsModule, MessageBus, MessagePattern, OnEvent
 from aether_http import (
+    ASGIAdapter,
     Body,
     Controller,
+    CORSMiddleware,
     ExecutionContext,
     Get,
+    HealthCheckService,
+    NotFoundException,
     Param,
     ParseIntPipe,
     Post,
+    RedirectResponse,
+    Response,
     SubscribeMessage,
     UseGuards,
     UsePipes,
@@ -30,9 +36,9 @@ from aether_http import (
     WebSocketGateway,
     WebSocketSession,
 )
-from aether_jobs import Interval, ScheduleModule, SchedulerService
-from aether_redis import CacheStore, RedisModule
-from aether_testing import TestApplication
+from aether_jobs import Interval, ScheduleModule
+from aether_redis import CacheStore, RedisConfig, RedisModule
+from aether_testing import TestApplication, TestHttpClient
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +125,6 @@ class _EchoGateway:
 class _DemoListeners:
     def __init__(self) -> None:
         self.received: list[object] = []
-        self.ticks = 0
 
     @OnEvent("note.created")
     async def handle_note(self, payload: object) -> None:
@@ -129,6 +134,12 @@ class _DemoListeners:
     async def count_notes(self, _: object) -> int:
         return len(self.received)
 
+
+@Injectable()
+class _DemoJob:
+    def __init__(self) -> None:
+        self.ticks = 0
+
     @Interval(0.01)
     async def tick(self) -> None:
         self.ticks += 1
@@ -137,14 +148,47 @@ class _DemoListeners:
 @Module(
     imports=[
         DatabaseModule.for_root(":memory:"),
-        RedisModule.for_root("redis://localhost:6379/0"),
-        EventsModule.for_root(),
-        ScheduleModule.for_root(),
+        RedisModule.for_root_async(use_factory=lambda: RedisConfig(url="redis://test")),
+        EventsModule.for_root(listeners=[_DemoListeners]),
+        ScheduleModule.for_root(jobs=[_DemoJob]),
     ],
     controllers=[_EcosystemController, _EchoGateway],
-    providers=[Reflector, _RolesGuard, ValidationPipe, _DemoListeners],
+    providers=[Reflector, _RolesGuard, ValidationPipe],
 )
 class _EcosystemAppModule:
+    pass
+
+
+@Controller("/security")
+class _SecurityController:
+    @Get("/redirect")
+    async def go_docs(self) -> Response:
+        return RedirectResponse("/docs")
+
+    @Post("/upload")
+    async def upload(
+        self, payload: Annotated[dict[str, object], Body()]
+    ) -> dict[str, object]:
+        return payload
+
+    @Get("/missing")
+    async def missing(self) -> dict[str, str]:
+        raise NotFoundException("Item missing")
+
+    @Get("/health")
+    async def health(self) -> Response:
+        class _OkIndicator:
+            name = "db"
+
+            async def check(self) -> dict[str, object]:
+                return {"status": "up"}
+
+        service = HealthCheckService([_OkIndicator()])
+        return await service.check()
+
+
+@Module(controllers=[_SecurityController])
+class _SecurityModule:
     pass
 
 
@@ -156,18 +200,10 @@ class EcosystemE2ETests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         """Exercise the full Nest-like ecosystem in one TestApplication."""
         async with TestApplication(_EcosystemAppModule) as test_app:
-            events = await test_app.resolve(EventBus)
-            rpc = await test_app.resolve(MessageBus)
-            scheduler = await test_app.resolve(SchedulerService)
             listeners = await test_app.resolve(_DemoListeners)
-            assert isinstance(events, EventBus)
-            assert isinstance(rpc, MessageBus)
-            assert isinstance(scheduler, SchedulerService)
+            job = await test_app.resolve(_DemoJob)
             assert isinstance(listeners, _DemoListeners)
-
-            events.register_handlers(listeners)
-            rpc.register_handlers(listeners)
-            scheduler.register_handlers(listeners)
+            assert isinstance(job, _DemoJob)
 
             client = test_app.create_http_client()
 
@@ -210,4 +246,53 @@ class EcosystemE2ETests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(reply, {"event": "pong", "data": {"msg": "hi"}})
 
             await asyncio.sleep(0.03)
-            self.assertGreaterEqual(listeners.ticks, 1)
+            self.assertGreaterEqual(job.ticks, 1)
+
+    async def test_cors_redirect_and_max_body_bytes(self) -> None:
+        """Verify CORSMiddleware, RedirectResponse, and 413 payload limit."""
+        async with TestApplication(_SecurityModule) as test_app:
+            adapter = ASGIAdapter(test_app.application, max_body_bytes=32)
+            adapter.use(CORSMiddleware(allow_origins=("https://app.test",)))
+            client = TestHttpClient(adapter)
+
+            preflight = await client.options(
+                "/security/redirect",
+                headers={"origin": "https://app.test"},
+            )
+            self.assertEqual(preflight.status_code, 204)
+            self.assertEqual(
+                preflight.headers["access-control-allow-origin"], "https://app.test"
+            )
+
+            redirect = await client.get(
+                "/security/redirect",
+                headers={"origin": "https://app.test"},
+            )
+            self.assertEqual(redirect.status_code, 302)
+            self.assertEqual(redirect.headers["location"], "/docs")
+            self.assertEqual(
+                redirect.headers["access-control-allow-origin"], "https://app.test"
+            )
+
+            too_big = await client.post(
+                "/security/upload",
+                body=b'{"data": "' + b"x" * 64 + b'"}',
+            )
+            self.assertEqual(too_big.status_code, 413)
+
+    async def test_global_prefix_health_check_and_typed_exceptions(self) -> None:
+        """Verify set_global_prefix, HealthCheckService, and NotFoundException."""
+        async with TestApplication(_SecurityModule) as test_app:
+            adapter = ASGIAdapter(test_app.application).set_global_prefix("/api/v1")
+            client = TestHttpClient(adapter)
+
+            health = await client.get("/api/v1/security/health")
+            self.assertEqual(health.status_code, 200)
+            self.assertEqual(
+                health.json(),
+                {"status": "ok", "details": {"db": {"status": "up"}}},
+            )
+
+            missing = await client.get("/api/v1/security/missing")
+            self.assertEqual(missing.status_code, 404)
+            self.assertEqual(missing.json(), {"detail": "Item missing"})
