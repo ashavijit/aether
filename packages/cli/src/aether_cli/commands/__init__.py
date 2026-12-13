@@ -11,6 +11,7 @@ from aether_cli.commands.config_check import (
     validate_config,
 )
 from aether_cli.commands.generate import generate_component
+from aether_cli.commands.info import run_info
 from aether_cli.commands.inspect import run_inspect
 from aether_cli.commands.install import run_install
 from aether_cli.commands.lock import check_lock, lock_path, write_lock
@@ -26,6 +27,7 @@ __all__ = [
     "lock_path",
     "new_project",
     "run_config_check",
+    "run_info",
     "run_inspect",
     "run_install",
     "run_prod",

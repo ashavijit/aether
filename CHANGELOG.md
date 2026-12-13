@@ -18,6 +18,8 @@ Package versions are managed independently. Entries name the distributions they 
 - `Cookies` parameter marker and `list[...]` multi-value query parameter binding.
 - `@ResponseHeader` decorator, `StreamingResponse`, and `SSEResponse` / `ServerSentEvent`.
 - `@Cron` 5-field cron decorator and `next_cron_delay` in `aether-jobs`.
+- `StaticFilesMiddleware` (path-traversal-safe static asset serving) and `aether info` CLI command.
+- Branch coverage enforcement (`>= 90%`) in CI.
 
 ## 0.1.0 — 2026-12-13
 

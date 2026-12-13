@@ -53,6 +53,7 @@ from aether_http.middleware import (
     HTTPMiddleware,
     LoggingMiddleware,
     RequestIdMiddleware,
+    StaticFilesMiddleware,
 )
 from aether_http.openapi import OpenAPIConfig
 from aether_http.pipes import (
@@ -137,6 +138,7 @@ __all__ = [
     "ResponseHeader",
     "SSEResponse",
     "ServerSentEvent",
+    "StaticFilesMiddleware",
     "StreamingResponse",
     "SubscribeMessage",
     "TextResponse",

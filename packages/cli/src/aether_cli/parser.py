@@ -16,6 +16,7 @@ from aether_cli.commands import (
     lock_path,
     new_project,
     run_config_check,
+    run_info,
     run_inspect,
     run_install,
     run_prod,
@@ -46,6 +47,7 @@ def make_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("config-check", help="validate project configuration")
+    commands.add_parser("info", help="show Aether CLI and runtime information")
     commands.add_parser("lock", help="write aether.lock from the resolved uv.lock")
     install_parser = commands.add_parser(
         "install", help="install exact locked dependencies"
@@ -83,6 +85,8 @@ def dispatch(arguments: argparse.Namespace) -> int:
     """Execute the parsed CLI command and return its exit code."""
     if arguments.command == "new":
         return new_project(arguments.name)
+    if arguments.command == "info":
+        return run_info()
     config_path = Path(arguments.config)
     if arguments.command in {"generate", "g"}:
         return generate_component(

@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import gzip
 import logging
+import mimetypes
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 from typing import Protocol
 
 from aether_http.requests import Request
@@ -199,6 +201,41 @@ class CompressionMiddleware:
         )
 
 
+class StaticFilesMiddleware:
+    """Serve static files from ``directory`` under ``prefix`` with path safety."""
+
+    def __init__(self, directory: str | Path, *, prefix: str = "/static") -> None:
+        """Configure the root directory and URL prefix for static assets."""
+        self.root = Path(directory).resolve()
+        stripped = prefix.strip("/")
+        self.prefix = f"/{stripped}" if stripped else "/static"
+
+    async def handle(
+        self,
+        request: Request,
+        next_handler: NextMiddleware,
+    ) -> Response | StreamingResponse:
+        """Serve matching ``GET``/``HEAD`` files or delegate to ``next_handler``."""
+        if request.method not in {"GET", "HEAD"} or not request.path.startswith(
+            f"{self.prefix}/"
+        ):
+            result = await next_handler()
+            if isinstance(result, (Response, StreamingResponse)):
+                return result
+            return Response(status_code=200)
+        relative = request.path[len(self.prefix) + 1 :]
+        candidate = (self.root / relative).resolve()
+        if not candidate.is_relative_to(self.root) or not candidate.is_file():
+            return Response(body=b"Not Found", status_code=404)
+        media_type, _ = mimetypes.guess_type(candidate.name)
+        content_type = (media_type or "application/octet-stream").encode("latin-1")
+        return Response(
+            body=candidate.read_bytes(),
+            status_code=200,
+            headers=((b"content-type", content_type),),
+        )
+
+
 __all__ = [
     "CORSMiddleware",
     "CompressionMiddleware",
@@ -206,4 +243,5 @@ __all__ = [
     "LoggingMiddleware",
     "NextMiddleware",
     "RequestIdMiddleware",
+    "StaticFilesMiddleware",
 ]
