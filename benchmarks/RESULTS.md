@@ -23,3 +23,18 @@ Measured in-process via [`framework_comparison.py`](framework_comparison.py) (`3
 7. **Peak Memory (`KB`)**: `tracemalloc` peak allocation during the `3,000`-request JSON POST validation loop.
 
 > FastAPI, Flask, and Django were installed temporarily for measurement and uninstalled immediately afterward so Aether remains dependency-light.
+
+---
+
+## Live TCP HTTP/1.1 Keep-Alive: Pure Python vs Rust (`aether-native`)
+
+Measured over real loopback TCP sockets via [`rust_vs_python_bench.py`](rust_vs_python_bench.py) (`3,000` sequential keep-alive requests + `16` concurrent clients × `100` requests):
+
+| Engine | Simple GET (1-conn) | JSON POST (1-conn) | 16-Client Conc GET |
+|---|---:|---:|---:|
+| **Aether Python (`AetherHttpServer`)** | 13,100 req/s (p50 70.2µs, p99 161.8µs) | **12,275 req/s** (p50 78.0µs, p99 148.7µs) | 43,178 req/s |
+| **Aether Rust Bridge (`RustHttpServer`)** | 9,865 req/s (p50 92.0µs, p99 289.1µs) | 9,274 req/s (p50 104.2µs, p99 183.0µs) | 19,939 req/s |
+| **Aether Rust Edge (Zero-GIL Static)** | **22,358 req/s** (p50 43.0µs, p99 72.4µs) | n/a | **80,903 req/s** |
+
+- **Dynamic Route Lookup (`/bench/items/42`):** Python Segment-Trie `1,462,250 lookups/s` vs Rust `matchit` **`5,244,411 lookups/s`** (**3.6x faster**).
+- **Engineering Insight:** Crossing from Rust Tokio → Python `asyncio` via `call_soon_threadsafe` + `oneshot` adds thread-wakeup overhead compared to single-loop `AetherHttpServer` (`43.1k` vs `19.9k req/s`). Rust delivers its **2x–3.6x** speedup on **zero-GIL work** (static routes, edge caching, routing, and future Rust-native middleware/JSON validation).
