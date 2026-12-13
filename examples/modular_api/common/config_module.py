@@ -26,6 +26,8 @@ class AppSettings(Settings):
 class AuditLogger(Protocol):
     """Structural protocol for audit event recording."""
 
+    events: list[str]
+
     def record(self, event: str) -> None:
         """Record an audit event string."""
 

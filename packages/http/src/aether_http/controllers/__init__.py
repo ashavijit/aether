@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 T = TypeVar("T", bound=type)
-Handler = Callable[..., object]
+HandlerT = TypeVar("HandlerT", bound=Callable[..., object])
+Decorated = TypeVar("Decorated", bound=type | Callable[..., object])
 
 _CONTROLLER_ATTR = "__aether_controller__"
 _ROUTE_ATTR = "__aether_route__"
@@ -86,7 +87,7 @@ def _route(
     summary: str | None = None,
     operation_id: str | None = None,
     status_code: int = 200,
-) -> Callable[[Handler], Handler]:
+) -> Callable[[HandlerT], HandlerT]:
     route = RouteMetadata(
         method=method,
         path=_normalize_route(path),
@@ -95,7 +96,7 @@ def _route(
         status_code=status_code,
     )
 
-    def decorate(handler: Handler) -> Handler:
+    def decorate(handler: HandlerT) -> HandlerT:
         override_code = getattr(handler, _HTTP_CODE_ATTR, None)
         effective_route = (
             RouteMetadata(
@@ -120,7 +121,7 @@ def Get(
     *,
     summary: str | None = None,
     operation_id: str | None = None,
-) -> Callable[[Handler], Handler]:
+) -> Callable[[HandlerT], HandlerT]:
     """Register a GET endpoint on a controller method."""
     return _route("GET", path, summary=summary, operation_id=operation_id)
 
@@ -131,7 +132,7 @@ def Post(
     summary: str | None = None,
     operation_id: str | None = None,
     status_code: int = 201,
-) -> Callable[[Handler], Handler]:
+) -> Callable[[HandlerT], HandlerT]:
     """Register a POST endpoint and its default success status."""
     return _route(
         "POST",
@@ -147,7 +148,7 @@ def Put(
     *,
     summary: str | None = None,
     operation_id: str | None = None,
-) -> Callable[[Handler], Handler]:
+) -> Callable[[HandlerT], HandlerT]:
     """Register a PUT endpoint on a controller method."""
     return _route("PUT", path, summary=summary, operation_id=operation_id)
 
@@ -157,7 +158,7 @@ def Patch(
     *,
     summary: str | None = None,
     operation_id: str | None = None,
-) -> Callable[[Handler], Handler]:
+) -> Callable[[HandlerT], HandlerT]:
     """Register a PATCH endpoint on a controller method."""
     return _route("PATCH", path, summary=summary, operation_id=operation_id)
 
@@ -168,7 +169,7 @@ def Delete(
     summary: str | None = None,
     operation_id: str | None = None,
     status_code: int = 204,
-) -> Callable[[Handler], Handler]:
+) -> Callable[[HandlerT], HandlerT]:
     """Register a DELETE endpoint and its default success status."""
     return _route(
         "DELETE",
@@ -184,11 +185,11 @@ def ApiResponse(
     *,
     description: str = "Response",
     model: object | None = None,
-) -> Callable[[Handler], Handler]:
+) -> Callable[[HandlerT], HandlerT]:
     """Document an endpoint response for OpenAPI generation."""
     response = ResponseMetadata(status_code, description, model)
 
-    def decorate(handler: Handler) -> Handler:
+    def decorate(handler: HandlerT) -> HandlerT:
         existing = tuple(getattr(handler, _RESPONSES_ATTR, ()))
         setattr(handler, _RESPONSES_ATTR, (*existing, response))
         route = getattr(handler, _ROUTE_ATTR, None)
@@ -230,13 +231,13 @@ class ApiParameterDoc:
     schema_type: str = "string"
 
 
-def ApiTags(*tags: str) -> Callable[[T | Handler], T | Handler]:
+def ApiTags(*tags: str) -> Callable[[Decorated], Decorated]:
     """Attach OpenAPI tags to a controller class or route method."""
     cleaned = tuple(tag.strip() for tag in tags if tag.strip())
     if not cleaned:
         raise ValueError("ApiTags requires at least one non-empty tag")
 
-    def decorate(target: T | Handler) -> T | Handler:
+    def decorate(target: Decorated) -> Decorated:
         existing = tuple(getattr(target, _TAGS_ATTR, ()))
         setattr(target, _TAGS_ATTR, (*existing, *cleaned))
         return target
@@ -250,7 +251,7 @@ def ApiQuery(
     description: str = "",
     required: bool = False,
     schema_type: str = "string",
-) -> Callable[[Handler], Handler]:
+) -> Callable[[HandlerT], HandlerT]:
     """Document a query parameter in OpenAPI for a route method."""
     doc = ApiParameterDoc(
         name=name,
@@ -260,7 +261,7 @@ def ApiQuery(
         schema_type=schema_type,
     )
 
-    def decorate(handler: Handler) -> Handler:
+    def decorate(handler: HandlerT) -> HandlerT:
         existing = tuple(getattr(handler, _API_PARAMS_ATTR, ()))
         setattr(handler, _API_PARAMS_ATTR, (*existing, doc))
         return handler
@@ -274,7 +275,7 @@ def ApiHeader(
     description: str = "",
     required: bool = False,
     schema_type: str = "string",
-) -> Callable[[Handler], Handler]:
+) -> Callable[[HandlerT], HandlerT]:
     """Document an HTTP header parameter in OpenAPI for a route method."""
     doc = ApiParameterDoc(
         name=name,
@@ -284,7 +285,7 @@ def ApiHeader(
         schema_type=schema_type,
     )
 
-    def decorate(handler: Handler) -> Handler:
+    def decorate(handler: HandlerT) -> HandlerT:
         existing = tuple(getattr(handler, _API_PARAMS_ATTR, ()))
         setattr(handler, _API_PARAMS_ATTR, (*existing, doc))
         return handler
@@ -292,20 +293,20 @@ def ApiHeader(
     return decorate
 
 
-def ApiExcludeEndpoint() -> Callable[[Handler], Handler]:
+def ApiExcludeEndpoint() -> Callable[[HandlerT], HandlerT]:
     """Exclude a route method from generated OpenAPI documentation."""
 
-    def decorate(handler: Handler) -> Handler:
+    def decorate(handler: HandlerT) -> HandlerT:
         setattr(handler, _API_EXCLUDE_ATTR, True)
         return handler
 
     return decorate
 
 
-def Deprecated(*, sunset: str | None = None) -> Callable[[Handler], Handler]:
+def Deprecated(*, sunset: str | None = None) -> Callable[[HandlerT], HandlerT]:
     """Mark a route deprecated in OpenAPI and emit ``Deprecation`` response headers."""
 
-    def decorate(handler: Handler) -> Handler:
+    def decorate(handler: HandlerT) -> HandlerT:
         setattr(handler, _DEPRECATED_ATTR, True)
         headers: list[tuple[bytes, bytes]] = [(b"deprecation", b"true")]
         if sunset is not None:
@@ -317,12 +318,12 @@ def Deprecated(*, sunset: str | None = None) -> Callable[[Handler], Handler]:
     return decorate
 
 
-def ApiBearerAuth(name: str = "BearerAuth") -> Callable[[T | Handler], T | Handler]:
+def ApiBearerAuth(name: str = "BearerAuth") -> Callable[[Decorated], Decorated]:
     """Document bearer-token security for a controller or endpoint."""
     if not name:
         raise ValueError("Security scheme name must not be empty")
 
-    def decorate(target: T | Handler) -> T | Handler:
+    def decorate(target: Decorated) -> Decorated:
         existing = tuple(getattr(target, _SECURITY_ATTR, ()))
         setattr(target, _SECURITY_ATTR, (*existing, name))
         return target
@@ -330,22 +331,22 @@ def ApiBearerAuth(name: str = "BearerAuth") -> Callable[[T | Handler], T | Handl
     return decorate
 
 
-def UseGuards(*guards: type) -> Callable[[T | Handler], T | Handler]:
+def UseGuards(*guards: type) -> Callable[[Decorated], Decorated]:
     """Apply guard classes to a controller or route method."""
     return _append_metadata("__aether_guards__", guards)
 
 
-def UseInterceptors(*interceptors: type) -> Callable[[T | Handler], T | Handler]:
+def UseInterceptors(*interceptors: type) -> Callable[[Decorated], Decorated]:
     """Apply interceptor classes to a controller or route method."""
     return _append_metadata("__aether_interceptors__", interceptors)
 
 
-def UseFilters(*filters: type) -> Callable[[T | Handler], T | Handler]:
+def UseFilters(*filters: type) -> Callable[[Decorated], Decorated]:
     """Apply exception filter classes to a controller or route method."""
     return _append_metadata("__aether_filters__", filters)
 
 
-def UsePipes(*pipes: object) -> Callable[[T | Handler], T | Handler]:
+def UsePipes(*pipes: object) -> Callable[[Decorated], Decorated]:
     """Apply validation or transformation pipes to a controller or route method.
 
     Args:
@@ -355,7 +356,7 @@ def UsePipes(*pipes: object) -> Callable[[T | Handler], T | Handler]:
         Decorator attaching pipe metadata.
     """
 
-    def decorate(target: T | Handler) -> T | Handler:
+    def decorate(target: Decorated) -> Decorated:
         existing = tuple(getattr(target, _PIPES_ATTR, ()))
         setattr(target, _PIPES_ATTR, (*existing, *pipes))
         return target
@@ -391,8 +392,8 @@ def Middleware() -> Callable[[T], T]:
 def _append_metadata(
     attribute: str,
     values: Sequence[type],
-) -> Callable[[T | Handler], T | Handler]:
-    def decorate(target: T | Handler) -> T | Handler:
+) -> Callable[[Decorated], Decorated]:
+    def decorate(target: Decorated) -> Decorated:
         existing = tuple(getattr(target, attribute, ()))
         setattr(target, attribute, (*existing, *values))
         return target
@@ -400,7 +401,7 @@ def _append_metadata(
     return decorate
 
 
-def HttpCode(status_code: int) -> Callable[[Handler], Handler]:
+def HttpCode(status_code: int) -> Callable[[HandlerT], HandlerT]:
     """Override the default HTTP success status code on a controller method.
 
     Args:
@@ -410,7 +411,7 @@ def HttpCode(status_code: int) -> Callable[[Handler], Handler]:
         Method decorator updating route status metadata.
     """
 
-    def decorate(handler: Handler) -> Handler:
+    def decorate(handler: HandlerT) -> HandlerT:
         route = getattr(handler, _ROUTE_ATTR, None)
         if isinstance(route, RouteMetadata):
             setattr(
@@ -432,7 +433,7 @@ def HttpCode(status_code: int) -> Callable[[Handler], Handler]:
     return decorate
 
 
-def ResponseHeader(name: str, value: str) -> Callable[[Handler], Handler]:
+def ResponseHeader(name: str, value: str) -> Callable[[HandlerT], HandlerT]:
     """Attach a static HTTP response header to a controller method.
 
     Args:
@@ -444,7 +445,7 @@ def ResponseHeader(name: str, value: str) -> Callable[[Handler], Handler]:
     """
     pair = (name.encode("latin-1"), value.encode("latin-1"))
 
-    def decorate(handler: Handler) -> Handler:
+    def decorate(handler: HandlerT) -> HandlerT:
         existing = tuple(getattr(handler, _RESPONSE_HEADERS_ATTR, ()))
         setattr(handler, _RESPONSE_HEADERS_ATTR, (*existing, pair))
         return handler
@@ -452,7 +453,7 @@ def ResponseHeader(name: str, value: str) -> Callable[[Handler], Handler]:
     return decorate
 
 
-def Version(versions: str | Sequence[str]) -> Callable[[T | Handler], T | Handler]:
+def Version(versions: str | Sequence[str]) -> Callable[[Decorated], Decorated]:
     """Declare one or more API versions on a controller class or route method.
 
     Args:
@@ -470,7 +471,7 @@ def Version(versions: str | Sequence[str]) -> Callable[[T | Handler], T | Handle
     if not cleaned:
         raise ValueError("Version requires at least one non-empty version string")
 
-    def decorate(target: T | Handler) -> T | Handler:
+    def decorate(target: Decorated) -> Decorated:
         existing = tuple(getattr(target, _VERSION_ATTR, ()))
         setattr(target, _VERSION_ATTR, (*existing, *cleaned))
         return target
