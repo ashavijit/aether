@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from aether_di import ModuleSpec
+from aether_di import ForwardRef, ModuleSpec
 
 from aether_core.exceptions import ModuleDefinitionError
 from aether_core.metadata import DynamicModule, ModuleMetadata, module_metadata
@@ -43,7 +43,11 @@ def build_module_graph(root_module: type) -> ModuleGraph:
     visited: set[type] = set()
     effective_metadata: dict[type, ModuleMetadata] = {}
 
-    def visit(entry: type | DynamicModule) -> type:
+    def visit(entry: object) -> type | None:
+        is_forward = False
+        if isinstance(entry, ForwardRef):
+            is_forward = True
+            entry = entry.resolve()
         if isinstance(entry, DynamicModule):
             module_class = entry.module
             base = module_metadata(module_class)
@@ -61,6 +65,8 @@ def build_module_graph(root_module: type) -> ModuleGraph:
             raise ModuleDefinitionError(f"Imported non-module entry {entry!r}")
 
         if module_class in visiting:
+            if is_forward:
+                return module_class
             cycle_start = visiting.index(module_class)
             cycle = [*visiting[cycle_start:], module_class]
             names = " -> ".join(item.__qualname__ for item in cycle)
@@ -82,7 +88,9 @@ def build_module_graph(root_module: type) -> ModuleGraph:
         visiting.append(module_class)
         resolved_imports: list[type] = []
         for imported_entry in merged.imports:
-            resolved_imports.append(visit(imported_entry))
+            resolved = visit(imported_entry)
+            if resolved is not None and resolved is not module_class:
+                resolved_imports.append(resolved)
         visiting.pop()
         visited.add(module_class)
         ordered.append(module_class)

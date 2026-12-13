@@ -14,13 +14,31 @@ from aether_events.bus import (
     MessagePattern,
     OnEvent,
 )
+from aether_events.transports import (
+    ClientProxy,
+    ClientRegistration,
+    ClientsModule,
+    EventPattern,
+    InMemoryClientProxy,
+    TcpClientProxy,
+    TcpServer,
+    Transport,
+)
 
 __all__ = [
     "__version__",
+    "ClientProxy",
+    "ClientRegistration",
+    "ClientsModule",
     "EventBus",
+    "EventPattern",
     "EventSubscription",
     "EventsModule",
+    "InMemoryClientProxy",
     "MessageBus",
     "MessagePattern",
     "OnEvent",
+    "TcpClientProxy",
+    "TcpServer",
+    "Transport",
 ]

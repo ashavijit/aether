@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from email.parser import BytesParser
+from email.policy import default as default_email_policy
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs
 
@@ -47,6 +49,28 @@ class Form:
 
 
 @dataclass(frozen=True, slots=True)
+class FileField:
+    """Bind an ``UploadedFile`` or ``list[UploadedFile]`` from multipart data."""
+
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UploadedFile:
+    """In-memory representation of a file uploaded via ``multipart/form-data``."""
+
+    field_name: str
+    filename: str
+    content_type: str
+    data: bytes
+
+    @property
+    def size(self) -> int:
+        """Return the uploaded file payload size in bytes."""
+        return len(self.data)
+
+
+@dataclass(frozen=True, slots=True)
 class Cookies:
     """Bind a handler argument from a parsed HTTP ``Cookie`` header."""
 
@@ -65,6 +89,13 @@ class Request:
     _json_value: object = field(default=None, init=False, repr=False)
     _form_loaded: bool = field(default=False, init=False, repr=False)
     _form_value: dict[str, str] = field(default_factory=dict, init=False, repr=False)
+    _multipart_loaded: bool = field(default=False, init=False, repr=False)
+    _multipart_fields: dict[str, str] = field(
+        default_factory=dict, init=False, repr=False
+    )
+    _multipart_files: dict[str, list[UploadedFile]] = field(
+        default_factory=dict, init=False, repr=False
+    )
 
     @property
     def method(self) -> str:
@@ -149,5 +180,57 @@ class Request:
             self._form_loaded = True
         return dict(self._form_value)
 
+    async def multipart(self) -> tuple[dict[str, str], dict[str, list[UploadedFile]]]:
+        """Parse and cache a ``multipart/form-data`` body into fields and files."""
+        if not self._multipart_loaded:
+            content_type = self.headers.get("content-type", "")
+            if "multipart/form-data" not in content_type.lower():
+                raise HTTPException(
+                    400, "Request Content-Type must be multipart/form-data"
+                )
+            raw_message = (
+                f"Content-Type: {content_type}\r\n\r\n".encode("latin-1") + self.body
+            )
+            message = BytesParser(policy=default_email_policy).parsebytes(raw_message)
+            if not message.is_multipart():
+                raise HTTPException(400, "Malformed multipart/form-data request body")
+            fields: dict[str, str] = {}
+            files: dict[str, list[UploadedFile]] = {}
+            for part in message.iter_parts():
+                disposition_name = part.get_param("name", header="content-disposition")
+                if not isinstance(disposition_name, str):
+                    continue
+                filename = part.get_filename()
+                payload = part.get_payload(decode=True)
+                raw_bytes = payload if isinstance(payload, bytes) else b""
+                if filename is not None:
+                    uploaded = UploadedFile(
+                        field_name=disposition_name,
+                        filename=filename,
+                        content_type=part.get_content_type(),
+                        data=raw_bytes,
+                    )
+                    files.setdefault(disposition_name, []).append(uploaded)
+                else:
+                    fields[disposition_name] = raw_bytes.decode(
+                        "utf-8", errors="replace"
+                    )
+            self._multipart_fields = fields
+            self._multipart_files = files
+            self._multipart_loaded = True
+        return dict(self._multipart_fields), {
+            key: list(value) for key, value in self._multipart_files.items()
+        }
 
-__all__ = ["Body", "Cookies", "Form", "Header", "Param", "Query", "Request"]
+
+__all__ = [
+    "Body",
+    "Cookies",
+    "FileField",
+    "Form",
+    "Header",
+    "Param",
+    "Query",
+    "Request",
+    "UploadedFile",
+]

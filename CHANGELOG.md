@@ -5,6 +5,23 @@
 
 Package versions are managed independently. Entries name the distributions they apply to.
 
+## 0.4.0 — unreleased
+
+### Added
+
+- `Optional()` dependency marker and `forward_ref(...)` / `ForwardRef` for circular modules and deferred DI tokens (`aether_di`, `aether_core`, `aether`).
+- Global enhancers on `ASGIAdapter` (`use_global_guards`, `use_global_pipes`, `use_global_interceptors`, `use_global_filters`) and DI tokens (`APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`).
+- `MiddlewareConsumer`, `MiddlewareConfigProxy`, `MiddlewareRouteSpec`, and `module.configure(consumer)` for route-scoped and excluded middleware.
+- `create_param_decorator` / `CustomParamMarker` backed by `ExecutionContext`.
+- Multipart file upload parsing (`Request.multipart()`, `UploadedFile`, `FileField`) and `FileInterceptor` (size/type/required validation).
+- `ClassSerializerInterceptor` with `@Exclude`, `@Expose`, and `@Transform` field metadata.
+- `SecurityHeadersMiddleware`, `CSRFMiddleware`, and `ASGIAdapter.enable_problem_details()` (RFC 9457 `application/problem+json`).
+- OpenAPI decorators: `@ApiTags`, `@ApiQuery`, `@ApiHeader`, `@ApiExcludeEndpoint`, and `ApiProperty`.
+- Async job queues in `aether_jobs`: `QueueModule.for_root()`, `QueueService`, `@Processor`, `@Process`, `Job`, `JobStatus` with retries and dead-lettering.
+- Pluggable microservice transports in `aether_events`: `Transport`, `ClientProxy`, `InMemoryClientProxy`, `TcpServer`, `TcpClientProxy`, `@EventPattern`, and `ClientsModule.register()`.
+- WebSocket room management (`WebSocketRoomManager`, `session.join`, `session.leave`, `session.broadcast`) and `@UseGuards`/`@UsePipes` execution on `@SubscribeMessage` handlers.
+- Interactive DI container REPL (`aether repl` / `aether repl --debug`) in `aether_cli`.
+
 ## 0.3.0 — unreleased
 
 ### Added

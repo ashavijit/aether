@@ -12,7 +12,7 @@ This reference documents the public symbols exported by each Aether distribution
 - `Application`, `ApplicationState`, `ApplicationStateError`
 - `Module`, `Global`, `ModuleDefinitionError`, `AetherError`
 - `OnModuleInit`, `OnModuleDestroy`, `OnApplicationBootstrap`, `OnApplicationShutdown`
-- `Injectable`, `Inject`, `Provider`, `Scope`, `Token`
+- `Injectable`, `Inject`, `Optional`, `Provider`, `Scope`, `Token`, `ForwardRef`, `forward_ref`
 - `CircuitBreaker`, `CircuitBreakerConfig`, `CircuitOpenError`, `CircuitState`, `retry_async`, `Retry`, `PageRequest`, `Page`, `paginate`
 - `CircularDependencyError`, `ContainerClosedError`, `DependencyError`, `DuplicateProviderError`, `ModuleVisibilityError`, `ProviderNotFoundError`, `ScopeError`
 
@@ -117,7 +117,7 @@ class UsersController:
 - Route decorators: `@Get`, `@Post` (default 201), `@Put`, `@Patch`, `@Delete` (default 204).
 - `@HttpCode(status_code: int)` — overrides the route's default HTTP success status code.
 - `@Version(versions: str | Sequence[str])` — declares URI API versions (paired with `ASGIAdapter.enable_versioning(prefix="v")`).
-- Parameter markers via `Annotated[T, ...]`: `Param()`, `Query()`, `Header()`, `Cookies()`, `Body()`, `Form()`, or `Request`.
+- `Parameter markers via Annotated[T, ...]`: `Param()`, `Query()`, `Header()`, `Cookies()`, `Body()`, `Form()`, `FileField()`, `create_param_decorator(...)`, or `Request`.
 - Pipeline decorators: `@UseGuards(...)`, `@UseInterceptors(...)`, `@UseFilters(...)`, `@UsePipes(...)`, `@Catch(...)`, `@Middleware()`.
 - OpenAPI decorators: `@ApiResponse(status_code, *, description="Response", model=None)`, `@ApiBearerAuth(scheme_name="bearerAuth")`.
 - `ASGIAdapter(application, *, title=None, version=None, description="", docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json", global_prefix="", version_prefix="")` with `.set_global_prefix(prefix)` and `.enable_versioning(prefix="v")`.
@@ -158,11 +158,12 @@ Entry points: `aether ...` or `python -m aether_cli ...`.
 - `aether lock` — generates `aether.lock` from `aether.config.json` and `uv.lock`.
 - `aether install [--from-lock]` — installs locked dependencies (`uv sync --locked` or exact `name==version` pins from `aether.lock`).
 - `aether dev` / `aether start` — runs Uvicorn (with `aether start` enforcing `environment="production"` and `aether.lock` verification).
+- `aether repl [--debug]` — boots the configured application and opens an interactive DI container REPL (or prints the module/provider graph with `--debug`).
 
 ## Additional Ecosystem Packages
 
-- `aether_events`: `EventBus`, `@OnEvent`, `MessageBus`, `@MessagePattern`, `EventsModule.for_root(listeners=[...])`.
-- `aether_jobs`: `SchedulerService`, `@Interval`, `ScheduleModule.for_root(jobs=[...])`.
+- `aether_events`: `EventBus`, `@OnEvent`, `MessageBus`, `@MessagePattern`, `@EventPattern`, `EventsModule.for_root(listeners=[...])`, `Transport`, `ClientProxy`, `InMemoryClientProxy`, `TcpServer`, `TcpClientProxy`, `ClientsModule.register(...)`.
+- `aether_jobs`: `SchedulerService`, `@Interval`, `@Cron`, `ScheduleModule.for_root(jobs=[...])`, `QueueService`, `@Processor`, `@Process`, `QueueModule.for_root(...)`, `Job`, `JobStatus`.
 - `aether_database`: `DatabaseAdapter`, `SqliteDatabase`, `DatabaseModule.for_root()` / `for_root_async()`.
 - `aether_redis`: `CacheStore`, `InMemoryCacheStore`, `RedisModule.for_root()` / `for_root_async()`.
-- `aether_http` extras: `DynamicModule`, `@SetMetadata`, `Reflector`, `ExecutionContext`, `ValidationPipe` (supporting Pydantic `model_validate`), `ParseIntPipe`, `ParseBoolPipe`, `DefaultValuePipe`, `TrimPipe`, `LowercasePipe`, `@UsePipes`, `CORSMiddleware` (with `expose_headers`, `max_age`), `ETagMiddleware`, `CompressionMiddleware`, `RequestIdMiddleware`, `LoggingMiddleware`, `StaticFilesMiddleware`, `RedirectResponse`, `ASGIAdapter.set_global_prefix()`, `ASGIAdapter.enable_versioning()`, `HealthCheckService`, `HealthIndicator`, `MemoryHealthIndicator`, `DiskHealthIndicator`, `BadRequestException`, `UnauthorizedException`, `ForbiddenException`, `NotFoundException`, `ConflictException`, `InternalServerErrorException`, `@WebSocketGateway`, `@SubscribeMessage`, `WebSocketSession`.
+- `aether_http` extras: `DynamicModule`, `@SetMetadata`, `Reflector`, `ExecutionContext`, `create_param_decorator`, `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`, `MiddlewareConsumer`, `ValidationPipe` (supporting Pydantic `model_validate`), `ParseIntPipe`, `ParseBoolPipe`, `DefaultValuePipe`, `TrimPipe`, `LowercasePipe`, `@UsePipes`, `FileInterceptor`, `ClassSerializerInterceptor`, `@Exclude`, `@Expose`, `@Transform`, `CORSMiddleware` (with `expose_headers`, `max_age`), `ETagMiddleware`, `SecurityHeadersMiddleware`, `CSRFMiddleware`, `CompressionMiddleware`, `RequestIdMiddleware`, `LoggingMiddleware`, `StaticFilesMiddleware`, `RedirectResponse`, `ASGIAdapter.set_global_prefix()`, `ASGIAdapter.enable_versioning()`, `ASGIAdapter.enable_problem_details()`, `ASGIAdapter.use_global_*()`, `ApiTags`, `ApiQuery`, `ApiHeader`, `ApiExcludeEndpoint`, `ApiProperty`, `HealthCheckService`, `HealthIndicator`, `MemoryHealthIndicator`, `DiskHealthIndicator`, `BadRequestException`, `UnauthorizedException`, `ForbiddenException`, `NotFoundException`, `ConflictException`, `InternalServerErrorException`, `@WebSocketGateway`, `@SubscribeMessage`, `WebSocketSession`, `WebSocketRoomManager`.

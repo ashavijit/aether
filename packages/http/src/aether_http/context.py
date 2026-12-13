@@ -42,4 +42,35 @@ class ExecutionContext:
         return HttpArgumentsHost(request=self.request)
 
 
-__all__ = ["ExecutionContext", "HttpArgumentsHost"]
+@dataclass(frozen=True, slots=True)
+class CustomParamMarker:
+    """Parameter metadata marker created by ``create_param_decorator``."""
+
+    factory: Callable[[object, ExecutionContext], object]
+    data: object = None
+
+
+def create_param_decorator(
+    factory: Callable[[object, ExecutionContext], object],
+) -> Callable[[object], CustomParamMarker]:
+    """Create a Nest-style custom parameter decorator backed by ``ExecutionContext``.
+
+    Example::
+
+        CurrentUser = create_param_decorator(
+            lambda data, ctx: ctx.switch_to_http().get_request().state.get("user")
+        )
+    """
+
+    def marker_factory(data: object = None) -> CustomParamMarker:
+        return CustomParamMarker(factory=factory, data=data)
+
+    return marker_factory
+
+
+__all__ = [
+    "CustomParamMarker",
+    "ExecutionContext",
+    "HttpArgumentsHost",
+    "create_param_decorator",
+]

@@ -82,13 +82,35 @@ class WebSocketSession:
         scope: dict[str, object],
         receive: WSReceive,
         send: WSSend,
+        *,
+        room_manager: WebSocketRoomManager | None = None,
     ) -> None:
         """Wrap ASGI WebSocket ``scope``, ``receive``, and ``send``."""
         self.scope = scope
         self._receive = receive
         self._send = send
+        self._room_manager = room_manager
+        self.rooms: set[str] = set()
         self.accepted = False
         self.closed = False
+
+    def join(self, room: str) -> None:
+        """Add this session to ``room`` (and register with room manager if present)."""
+        self.rooms.add(room)
+        if self._room_manager is not None:
+            self._room_manager.join(room, self)
+
+    def leave(self, room: str) -> None:
+        """Remove this session from ``room``."""
+        self.rooms.discard(room)
+        if self._room_manager is not None:
+            self._room_manager.leave(room, self)
+
+    async def broadcast(self, room: str, data: object) -> int:
+        """Broadcast JSON ``data`` to other sessions in ``room``."""
+        if self._room_manager is None:
+            return 0
+        return await self._room_manager.broadcast(room, data, exclude=self)
 
     async def accept(self, subprotocol: str | None = None) -> None:
         """Accept the WebSocket handshake."""
@@ -129,6 +151,52 @@ class WebSocketSession:
             self.closed = True
 
 
+class WebSocketRoomManager:
+    """In-memory room registry and broadcaster for ``WebSocketSession`` instances."""
+
+    def __init__(self) -> None:
+        """Initialize an empty room membership map."""
+        self._rooms: dict[str, set[WebSocketSession]] = {}
+
+    def join(self, room: str, session: WebSocketSession) -> None:
+        """Add ``session`` to ``room``."""
+        self._rooms.setdefault(room, set()).add(session)
+
+    def leave(self, room: str, session: WebSocketSession) -> None:
+        """Remove ``session`` from ``room``."""
+        members = self._rooms.get(room)
+        if members is not None:
+            members.discard(session)
+            if not members:
+                del self._rooms[room]
+
+    def leave_all(self, session: WebSocketSession) -> None:
+        """Remove ``session`` from all rooms it joined."""
+        for room in list(session.rooms):
+            self.leave(room, session)
+        session.rooms.clear()
+
+    def members(self, room: str) -> tuple[WebSocketSession, ...]:
+        """Return active sessions currently in ``room``."""
+        return tuple(self._rooms.get(room, ()))
+
+    async def broadcast(
+        self,
+        room: str,
+        data: object,
+        *,
+        exclude: WebSocketSession | None = None,
+    ) -> int:
+        """Send JSON ``data`` to all sessions in ``room`` except ``exclude``."""
+        sent = 0
+        for member in list(self._rooms.get(room, ())):
+            if member is exclude or member.closed:
+                continue
+            await member.send_json(data)
+            sent += 1
+        return sent
+
+
 def collect_websocket_routes(
     modules: Sequence[type],
     metadata_lookup: Callable[[type], tuple[type, ...]],
@@ -167,6 +235,7 @@ __all__ = [
     "WSSend",
     "WebSocketGateway",
     "WebSocketGatewayMetadata",
+    "WebSocketRoomManager",
     "WebSocketRoute",
     "WebSocketSession",
     "collect_websocket_routes",

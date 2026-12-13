@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import http
 import inspect
+import json
 import logging
 import types
 from collections.abc import Awaitable, Callable, Sequence
@@ -12,10 +14,14 @@ from enum import Enum
 from typing import Literal, Protocol, Union, get_args, get_origin, get_type_hints
 
 from aether_core import Application, ApplicationState
-from aether_di import ProviderNotFoundError
+from aether_di import ProviderNotFoundError, Token
 
 from aether_http.context import ExecutionContext
 from aether_http.exceptions import HTTPException, RequestValidationError
+from aether_http.middleware import (
+    MiddlewareConsumer,
+    MiddlewareRegistration,
+)
 from aether_http.openapi import (
     OpenAPIConfig,
     OpenAPIGenerator,
@@ -32,12 +38,18 @@ from aether_http.responses import (
 )
 from aether_http.routing import ParameterPlan, ParameterSource, Route, Router
 from aether_http.websockets import (
+    WebSocketRoomManager,
     WebSocketRoute,
     WebSocketSession,
     collect_websocket_routes,
 )
 
 logger = logging.getLogger("aether.http")
+
+APP_GUARD = Token[object]("APP_GUARD")
+APP_PIPE = Token[object]("APP_PIPE")
+APP_INTERCEPTOR = Token[object]("APP_INTERCEPTOR")
+APP_FILTER = Token[object]("APP_FILTER")
 
 type ASGIScope = dict[str, object]
 type ASGIMessage = dict[str, object]
@@ -75,6 +87,7 @@ class ASGIAdapter:
         max_body_bytes: int = 10 * 1024 * 1024,
         global_prefix: str = "",
         version_prefix: str = "",
+        problem_details: bool = False,
     ) -> None:
         """Wrap an application and configure API and interactive docs URLs."""
         if (docs_url or redoc_url) and not openapi_url:
@@ -89,6 +102,7 @@ class ASGIAdapter:
         self.max_body_bytes = max_body_bytes
         self.global_prefix = _normalize_global_prefix(global_prefix)
         self.version_prefix = version_prefix.strip("/")
+        self.problem_details = problem_details
         self._openapi_config = OpenAPIConfig(
             title=self.title,
             version=self.version,
@@ -96,13 +110,44 @@ class ASGIAdapter:
         )
         self._router: Router | None = None
         self._ws_routes: dict[str, WebSocketRoute] = {}
+        self._ws_room_managers: dict[str, WebSocketRoomManager] = {}
         self._openapi_document: dict[str, object] | None = None
         self._middlewares: list[type | object] = []
+        self._scoped_middlewares: list[MiddlewareRegistration] = []
+        self._global_guards: list[type | object] = []
+        self._global_pipes: list[type | object] = []
+        self._global_interceptors: list[type | object] = []
+        self._global_filters: list[type | object] = []
         self._startup_lock = asyncio.Lock()
 
     def use(self, middleware: type | object) -> ASGIAdapter:
         """Register HTTP middleware in request order and return this adapter."""
         self._middlewares.append(middleware)
+        return self
+
+    def enable_problem_details(self) -> ASGIAdapter:
+        """Format ``HTTPException`` as RFC 9457 ``application/problem+json``."""
+        self.problem_details = True
+        return self
+
+    def use_global_guards(self, *guards: type | object) -> ASGIAdapter:
+        """Register one or more guards applied to every HTTP route."""
+        self._global_guards.extend(guards)
+        return self
+
+    def use_global_pipes(self, *pipes: type | object) -> ASGIAdapter:
+        """Register one or more pipes applied to every HTTP route parameter."""
+        self._global_pipes.extend(pipes)
+        return self
+
+    def use_global_interceptors(self, *interceptors: type | object) -> ASGIAdapter:
+        """Register one or more interceptors applied to every HTTP route."""
+        self._global_interceptors.extend(interceptors)
+        return self
+
+    def use_global_filters(self, *filters: type | object) -> ASGIAdapter:
+        """Register one or more exception filters applied to every HTTP route."""
+        self._global_filters.extend(filters)
         return self
 
     def set_global_prefix(self, prefix: str) -> ASGIAdapter:
@@ -242,22 +287,69 @@ class ASGIAdapter:
                         self.application.graph.metadata_for(module_cls).controllers
                     ),
                 )
+                await self._collect_app_enhancers()
+                self._collect_module_middlewares()
                 self._router = router
             except BaseException:
                 if started_here:
                     await self.application.close()
                 raise
 
+    async def _collect_app_enhancers(self) -> None:
+        token_targets: tuple[tuple[Token[object], list[type | object]], ...] = (
+            (APP_GUARD, self._global_guards),
+            (APP_PIPE, self._global_pipes),
+            (APP_INTERCEPTOR, self._global_interceptors),
+            (APP_FILTER, self._global_filters),
+        )
+        for token, target in token_targets:
+            try:
+                resolved: object = await self.application.container.resolve(token)
+            except ProviderNotFoundError:
+                continue
+            target.append(resolved)
+
+    def _collect_module_middlewares(self) -> None:
+        consumer = MiddlewareConsumer()
+        for module_cls in self.application.graph.modules:
+            configure = getattr(module_cls, "configure", None)
+            if callable(configure):
+                instance = module_cls()
+                instance.configure(consumer)
+        self._scoped_middlewares = list(consumer.registrations)
+
+    def _active_middlewares_for(self, request: Request) -> list[type | object]:
+        active: list[type | object] = list(self._middlewares)
+        for registration in self._scoped_middlewares:
+            included = any(
+                spec.matches(request.path, request.method)
+                for spec in registration.includes
+            )
+            if not included:
+                continue
+            excluded = any(
+                spec.matches(request.path, request.method)
+                for spec in registration.excludes
+            )
+            if not excluded:
+                active.extend(registration.middlewares)
+        return active
+
     async def _dispatch_with_middleware(
         self, request: Request
     ) -> Response | StreamingResponse:
+        middlewares = self._active_middlewares_for(request)
+
         async def dispatch(index: int) -> object:
-            if index == len(self._middlewares):
+            if index == len(middlewares):
                 return await self._dispatch(request)
-            middleware = self._middlewares[index]
+            middleware = middlewares[index]
             instance: object
             if isinstance(middleware, type):
-                instance = await self.application.container.resolve(middleware)
+                try:
+                    instance = await self.application.container.resolve(middleware)
+                except ProviderNotFoundError:
+                    instance = middleware()
             else:
                 instance = middleware
             handle = getattr(instance, "handle", None)
@@ -309,40 +401,83 @@ class ASGIAdapter:
         if ws_route is None:
             await send({"type": "websocket.close", "code": 4404})
             return
-        session = WebSocketSession(scope, receive, send)
-        async with self.application.container.request_context():
-            gateway: object = await self.application.container.resolve_in_module(
-                ws_route.gateway, ws_route.module
-            )
-            if ws_route.connect_handler is not None:
-                on_connect = getattr(gateway, ws_route.connect_handler)
-                await _maybe_await(on_connect(session))
-            if not session.accepted:
-                await session.accept()
-            while not session.closed:
-                event = await session.receive()
-                if event.get("type") == "websocket.disconnect":
-                    session.closed = True
-                    break
-                text = event.get("text")
-                if not isinstance(text, str):
-                    continue
-                try:
-                    import json as json_lib
-
-                    payload = json_lib.loads(text)
-                except ValueError:
-                    await session.send_json({"error": "Invalid JSON frame"})
-                    continue
-                if not isinstance(payload, dict):
-                    continue
-                event_name = payload.get("event")
-                if isinstance(event_name, str) and event_name in ws_route.handlers:
-                    handler_name = ws_route.handlers[event_name]
-                    handler = getattr(gateway, handler_name)
-                    reply = await _maybe_await(handler(session, payload.get("data")))
-                    if reply is not None:
-                        await session.send_json(reply)
+        room_manager = self._ws_room_managers.setdefault(
+            ws_route.path, WebSocketRoomManager()
+        )
+        session = WebSocketSession(scope, receive, send, room_manager=room_manager)
+        try:
+            async with self.application.container.request_context():
+                gateway: object = await self.application.container.resolve_in_module(
+                    ws_route.gateway, ws_route.module
+                )
+                if ws_route.connect_handler is not None:
+                    on_connect = getattr(gateway, ws_route.connect_handler)
+                    await _maybe_await(on_connect(session))
+                if not session.accepted:
+                    await session.accept()
+                gateway_guards = tuple(
+                    getattr(ws_route.gateway, "__aether_guards__", ())
+                )
+                gateway_pipes = tuple(getattr(ws_route.gateway, "__aether_pipes__", ()))
+                while not session.closed:
+                    event = await session.receive()
+                    if event.get("type") == "websocket.disconnect":
+                        session.closed = True
+                        break
+                    text = event.get("text")
+                    if not isinstance(text, str):
+                        continue
+                    try:
+                        payload = json.loads(text)
+                    except ValueError:
+                        await session.send_json({"error": "Invalid JSON frame"})
+                        continue
+                    if not isinstance(payload, dict):
+                        continue
+                    event_name = payload.get("event")
+                    if isinstance(event_name, str) and event_name in ws_route.handlers:
+                        handler_name = ws_route.handlers[event_name]
+                        handler_fn = getattr(ws_route.gateway, handler_name)
+                        handler = getattr(gateway, handler_name)
+                        guards = (
+                            *gateway_guards,
+                            *tuple(getattr(handler_fn, "__aether_guards__", ())),
+                        )
+                        allowed = True
+                        for guard_entry in guards:
+                            guard = await self._resolve_enhancer(
+                                guard_entry, ws_route.module
+                            )
+                            can_activate = getattr(guard, "can_activate", None)
+                            if callable(can_activate):
+                                if not await _maybe_await(can_activate(session)):
+                                    allowed = False
+                                    break
+                        if not allowed:
+                            await session.send_json({"error": "Forbidden"})
+                            continue
+                        data_value: object = payload.get("data")
+                        pipes = (
+                            *gateway_pipes,
+                            *tuple(getattr(handler_fn, "__aether_pipes__", ())),
+                        )
+                        arg_meta = ArgumentMetadata(
+                            type="body", metatype=object, data=event_name
+                        )
+                        for pipe_entry in pipes:
+                            pipe = await self._resolve_enhancer(
+                                pipe_entry, ws_route.module
+                            )
+                            transform = getattr(pipe, "transform", None)
+                            if callable(transform):
+                                data_value = await _maybe_await(
+                                    transform(data_value, arg_meta)
+                                )
+                        reply = await _maybe_await(handler(session, data_value))
+                        if reply is not None:
+                            await session.send_json(reply)
+        finally:
+            room_manager.leave_all(session)
 
     async def _execute_route(
         self,
@@ -356,14 +491,12 @@ class ASGIAdapter:
             request=request,
         )
         try:
-            for guard_type in route.guards:
-                guard: object = await self.application.container.resolve_in_module(
-                    guard_type, route.module
-                )
+            for guard_entry in (*self._global_guards, *route.guards):
+                guard = await self._resolve_enhancer(guard_entry, route.module)
                 can_activate = getattr(guard, "can_activate", None)
                 if not callable(can_activate):
                     raise TypeError(
-                        f"Guard {guard_type.__qualname__} needs can_activate(request)"
+                        f"Guard {type(guard).__qualname__} needs can_activate(request)"
                     )
                 guard_arg: object = (
                     context if _expects_execution_context(can_activate) else request
@@ -376,38 +509,33 @@ class ASGIAdapter:
                 route.controller, route.module
             )
             handler = getattr(controller, route.handler_name)
-            pipes: list[object] = []
-            for pipe_entry in route.pipes:
-                if isinstance(pipe_entry, type):
-                    try:
-                        pipes.append(
-                            await self.application.container.resolve_in_module(
-                                pipe_entry, route.module
-                            )
-                        )
-                    except ProviderNotFoundError:
-                        pipes.append(pipe_entry())
-                else:
-                    pipes.append(pipe_entry)
+            pipes: list[object] = [
+                await self._resolve_enhancer(pipe_entry, route.module)
+                for pipe_entry in (*self._global_pipes, *route.pipes)
+            ]
 
             async def invoke_handler() -> object:
                 arguments = await _bind_parameters(
-                    route.parameters, path_params, request, pipes=pipes
+                    route.parameters,
+                    path_params,
+                    request,
+                    pipes=pipes,
+                    context=context,
                 )
                 result = handler(**arguments)
                 return await _maybe_await(result)
 
             next_handler: NextHandler = invoke_handler
-            for interceptor_type in reversed(route.interceptors):
-                interceptor: object = (
-                    await self.application.container.resolve_in_module(
-                        interceptor_type, route.module
-                    )
+            for interceptor_entry in reversed(
+                (*self._global_interceptors, *route.interceptors)
+            ):
+                interceptor = await self._resolve_enhancer(
+                    interceptor_entry, route.module
                 )
                 intercept = getattr(interceptor, "intercept", None)
                 if not callable(intercept):
                     raise TypeError(
-                        f"Interceptor {interceptor_type.__qualname__} needs "
+                        f"Interceptor {type(interceptor).__qualname__} needs "
                         "intercept(request, next_handler)"
                     )
                 previous_handler = next_handler
@@ -445,36 +573,80 @@ class ASGIAdapter:
         except Exception as error:
             return await self._handle_exception(error, request, route)
 
+    async def _resolve_enhancer(self, entry: type | object, module: type) -> object:
+        if isinstance(entry, type):
+            try:
+                return await self.application.container.resolve_in_module(entry, module)
+            except ProviderNotFoundError:
+                return entry()
+        return entry
+
     async def _handle_exception(
         self,
         error: Exception,
         request: Request,
         route: Route | None = None,
     ) -> Response:
+        filter_entries: list[type | object] = []
         if route is not None:
-            for filter_type in route.filters:
-                caught = tuple(getattr(filter_type, "__aether_catches__", ()))
-                if caught and not isinstance(error, caught):
-                    continue
-                exception_filter: object = (
-                    await self.application.container.resolve_in_module(
-                        filter_type, route.module
-                    )
+            filter_entries.extend(route.filters)
+        filter_entries.extend(self._global_filters)
+        for filter_entry in filter_entries:
+            filter_type = (
+                filter_entry if isinstance(filter_entry, type) else type(filter_entry)
+            )
+            caught = tuple(getattr(filter_type, "__aether_catches__", ()))
+            if caught and not isinstance(error, caught):
+                continue
+            if route is not None:
+                exception_filter = await self._resolve_enhancer(
+                    filter_entry, route.module
                 )
-                catch = getattr(exception_filter, "catch", None)
-                if not callable(catch):
-                    raise TypeError(
-                        f"Filter {filter_type.__qualname__} needs catch(error, request)"
+            elif isinstance(filter_entry, type):
+                try:
+                    exception_filter = await self.application.container.resolve(
+                        filter_entry
                     )
-                result = await _maybe_await(catch(error, request))
-                return _to_response(result)
+                except ProviderNotFoundError:
+                    exception_filter = filter_entry()
+            else:
+                exception_filter = filter_entry
+            catch = getattr(exception_filter, "catch", None)
+            if not callable(catch):
+                raise TypeError(
+                    f"Filter {filter_type.__qualname__} needs catch(error, request)"
+                )
+            result = await _maybe_await(catch(error, request))
+            return _to_response(result)
         if isinstance(error, HTTPException):
-            return JSONResponse({"detail": error.detail}, status_code=error.status_code)
+            return self._format_http_exception(error, request.path)
         logger.error(
             "Unhandled exception in route",
             exc_info=(type(error), error, error.__traceback__),
         )
         return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
+
+    def _format_http_exception(
+        self, error: HTTPException, instance_path: str
+    ) -> Response:
+        if not self.problem_details:
+            return JSONResponse({"detail": error.detail}, status_code=error.status_code)
+        try:
+            title = http.HTTPStatus(error.status_code).phrase
+        except ValueError:
+            title = "HTTP Error"
+        payload = {
+            "type": "about:blank",
+            "title": title,
+            "status": error.status_code,
+            "detail": error.detail,
+            "instance": instance_path,
+        }
+        return Response(
+            body=json.dumps(payload).encode("utf-8"),
+            status_code=error.status_code,
+            headers=((b"content-type", b"application/problem+json; charset=utf-8"),),
+        )
 
 
 async def _bind_parameters(
@@ -483,6 +655,7 @@ async def _bind_parameters(
     request: Request,
     *,
     pipes: Sequence[object] = (),
+    context: ExecutionContext | None = None,
 ) -> dict[str, object]:
     arguments: dict[str, object] = {}
     default_pipe = ValidationPipe()
@@ -507,6 +680,27 @@ async def _bind_parameters(
         elif plan.source is ParameterSource.FORM:
             form_data = await request.form()
             value = form_data.get(plan.source_name) if plan.source_name else form_data
+        elif plan.source is ParameterSource.FILE:
+            _, uploaded_files = await request.multipart()
+            if plan.source_name:
+                matched_files = uploaded_files.get(plan.source_name, [])
+            else:
+                matched_files = [
+                    item for items in uploaded_files.values() for item in items
+                ]
+            if _is_list_annotation(plan.annotation):
+                value = matched_files
+            else:
+                value = matched_files[0] if matched_files else None
+        elif plan.source is ParameterSource.CUSTOM and plan.custom_marker is not None:
+            active_context = context or ExecutionContext(
+                controller_class=object,
+                handler=lambda: None,
+                request=request,
+            )
+            value = await _maybe_await(
+                plan.custom_marker.factory(plan.custom_marker.data, active_context)
+            )
         else:
             raise RuntimeError(f"Unsupported parameter source {plan.source!r}")
 

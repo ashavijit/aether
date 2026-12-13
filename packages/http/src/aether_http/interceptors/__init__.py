@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
-from typing import Protocol, TypeVar
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, fields, is_dataclass
+from typing import Annotated, Protocol, TypeVar, get_args, get_origin, get_type_hints
 
 from aether_http.context import ExecutionContext
-from aether_http.exceptions import RequestTimeoutException
+from aether_http.exceptions import HTTPException, RequestTimeoutException
 from aether_http.requests import Request
 
 NextHandler = Callable[[], Awaitable[object]]
@@ -92,10 +93,116 @@ class CacheInterceptor:
         return result
 
 
+class FileInterceptor:
+    """Validate uploaded multipart files against size and media-type rules."""
+
+    def __init__(
+        self,
+        field_name: str | None = None,
+        *,
+        max_bytes: int | None = None,
+        allowed_types: Sequence[str] = (),
+        required: bool = False,
+    ) -> None:
+        """Configure multipart file validation constraints."""
+        self.field_name = field_name
+        self.max_bytes = max_bytes
+        self.allowed_types = frozenset(allowed_types)
+        self.required = required
+
+    async def intercept(self, request: Request, next_handler: NextHandler) -> object:
+        """Validate uploaded files before invoking the route handler."""
+        _, files = await request.multipart()
+        matched = (
+            files.get(self.field_name, [])
+            if self.field_name is not None
+            else [item for items in files.values() for item in items]
+        )
+        if self.required and not matched:
+            target = self.field_name or "file"
+            raise HTTPException(400, f"Missing uploaded file {target!r}")
+        for uploaded in matched:
+            if self.max_bytes is not None and uploaded.size > self.max_bytes:
+                raise HTTPException(
+                    413,
+                    f"File {uploaded.filename!r} exceeds {self.max_bytes} bytes",
+                )
+            if self.allowed_types and uploaded.content_type not in self.allowed_types:
+                raise HTTPException(
+                    415,
+                    f"Unsupported media type {uploaded.content_type!r}",
+                )
+        return await next_handler()
+
+
+@dataclass(frozen=True, slots=True)
+class Exclude:
+    """Omit an ``Annotated`` dataclass field during ``ClassSerializerInterceptor``."""
+
+
+@dataclass(frozen=True, slots=True)
+class Expose:
+    """Rename an ``Annotated`` dataclass field during ``ClassSerializerInterceptor``."""
+
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Transform:
+    """Transform an ``Annotated`` field value during ``ClassSerializerInterceptor``."""
+
+    func: Callable[[object], object]
+
+
+class ClassSerializerInterceptor:
+    """Serialize dataclasses honoring ``Exclude``, ``Expose``, and ``Transform``."""
+
+    async def intercept(self, request: Request, next_handler: NextHandler) -> object:
+        """Transform the handler return value using field serialization metadata."""
+        del request
+        result = await next_handler()
+        return _serialize_object(result)
+
+
+def _serialize_object(value: object) -> object:
+    if is_dataclass(value) and not isinstance(value, type):
+        cls = type(value)
+        hints = get_type_hints(cls, include_extras=True)
+        serialized: dict[str, object] = {}
+        for item in fields(value):
+            annotation = hints.get(item.name)
+            metadata = (
+                get_args(annotation)[1:] if get_origin(annotation) is Annotated else ()
+            )
+            if any(isinstance(marker, Exclude) for marker in metadata):
+                continue
+            output_name = item.name
+            field_value: object = getattr(value, item.name)
+            for marker in metadata:
+                if isinstance(marker, Expose) and marker.name:
+                    output_name = marker.name
+                elif isinstance(marker, Transform):
+                    field_value = marker.func(field_value)
+            serialized[output_name] = _serialize_object(field_value)
+        return serialized
+    if isinstance(value, list):
+        return [_serialize_object(item) for item in value]
+    if isinstance(value, tuple):
+        return [_serialize_object(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _serialize_object(val) for key, val in value.items()}
+    return value
+
+
 __all__ = [
     "CacheInterceptor",
     "CacheTTL",
+    "ClassSerializerInterceptor",
+    "Exclude",
+    "Expose",
+    "FileInterceptor",
     "Interceptor",
     "NextHandler",
     "TimeoutInterceptor",
+    "Transform",
 ]

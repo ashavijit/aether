@@ -22,6 +22,7 @@ from aether_cli.commands import (
     run_inspect,
     run_install,
     run_prod,
+    run_repl,
     run_server,
     run_test,
     validate_config,
@@ -78,6 +79,12 @@ def make_parser() -> argparse.ArgumentParser:
         commands.add_parser(name, help=f"run the configured app ({name})")
     inspect = commands.add_parser("inspect", help="inspect app declarations")
     inspect.add_argument("target", choices=("modules", "providers", "routes"))
+    repl = commands.add_parser("repl", help="open an interactive DI container REPL")
+    repl.add_argument(
+        "--debug",
+        action="store_true",
+        help="print the booted DI graph and exit without opening an interactive prompt",
+    )
     new = commands.add_parser("new", help="create a modular Aether project")
     new.add_argument("name")
     generate = commands.add_parser(
@@ -140,6 +147,8 @@ def dispatch(arguments: argparse.Namespace) -> int:
         return run_server(config, development=arguments.command == "dev")
     if arguments.command == "inspect":
         return run_inspect(config, arguments.target)
+    if arguments.command == "repl":
+        return run_repl(config, debug_only=arguments.debug)
     raise ValueError(f"Unsupported command {arguments.command!r}")
 
 

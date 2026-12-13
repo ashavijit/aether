@@ -6,6 +6,14 @@ from __future__ import annotations
 
 __version__ = "0.1.0"
 
+from aether_jobs.queue import (
+    Job,
+    JobStatus,
+    Process,
+    Processor,
+    QueueModule,
+    QueueService,
+)
 from aether_jobs.scheduler import (
     Cron,
     Interval,
@@ -19,6 +27,12 @@ __all__ = [
     "__version__",
     "Cron",
     "Interval",
+    "Job",
+    "JobStatus",
+    "Process",
+    "Processor",
+    "QueueModule",
+    "QueueService",
     "ScheduleModule",
     "ScheduledJob",
     "SchedulerService",

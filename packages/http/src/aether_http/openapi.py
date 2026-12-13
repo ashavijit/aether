@@ -10,9 +10,9 @@ import html
 import types
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass
-from typing import Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Union, get_args, get_origin, get_type_hints
 
-from aether_http.controllers import ResponseMetadata
+from aether_http.controllers import ApiParameterDoc, ApiProperty, ResponseMetadata
 from aether_http.responses import Response
 from aether_http.routing import ParameterPlan, ParameterSource, Route
 
@@ -40,6 +40,8 @@ class OpenAPIGenerator:
         """Return an OpenAPI 3.1 document with routes and component schemas."""
         paths: dict[str, dict[str, object]] = {}
         for route in self.routes:
+            if getattr(route.handler_function, "__aether_api_exclude__", False):
+                continue
             operations = paths.setdefault(route.path, {})
             operations[route.method.lower()] = self._operation(route)
 
@@ -106,6 +108,18 @@ class OpenAPIGenerator:
                     "schema": self.schema(plan.annotation),
                 }
                 parameters.append(parameter)
+        extra_params = getattr(route.handler_function, "__aether_api_params__", ())
+        for doc in extra_params:
+            if isinstance(doc, ApiParameterDoc):
+                entry: dict[str, object] = {
+                    "name": doc.name,
+                    "in": doc.location,
+                    "required": doc.required,
+                    "schema": {"type": doc.schema_type},
+                }
+                if doc.description:
+                    entry["description"] = doc.description
+                parameters.append(entry)
         if parameters:
             operation["parameters"] = parameters
 
@@ -186,6 +200,17 @@ class OpenAPIGenerator:
 
         origin = get_origin(annotation)
         arguments = get_args(annotation)
+        if origin is Annotated and arguments:
+            prop_schema = self.schema(arguments[0])
+            for meta in arguments[1:]:
+                if isinstance(meta, ApiProperty):
+                    if meta.description:
+                        prop_schema["description"] = meta.description
+                    if meta.example is not None:
+                        prop_schema["example"] = meta.example
+                    if meta.deprecated:
+                        prop_schema["deprecated"] = True
+            return prop_schema
         if origin in (list, tuple, set, frozenset):
             item_type: object = arguments[0] if arguments else object
             return {"type": "array", "items": self.schema(item_type)}

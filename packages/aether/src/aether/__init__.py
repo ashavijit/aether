@@ -34,14 +34,17 @@ from aether_di import (
     ContainerClosedError,
     DependencyError,
     DuplicateProviderError,
+    ForwardRef,
     Inject,
     Injectable,
     ModuleVisibilityError,
+    Optional,
     Provider,
     ProviderNotFoundError,
     Scope,
     ScopeError,
     Token,
+    forward_ref,
 )
 
 __all__ = [
@@ -59,6 +62,7 @@ __all__ = [
     "DependencyError",
     "DuplicateProviderError",
     "DynamicModule",
+    "ForwardRef",
     "Global",
     "Inject",
     "Injectable",
@@ -69,6 +73,7 @@ __all__ = [
     "OnApplicationShutdown",
     "OnModuleDestroy",
     "OnModuleInit",
+    "Optional",
     "Page",
     "PageRequest",
     "Provider",
@@ -79,6 +84,7 @@ __all__ = [
     "ScopeError",
     "SetMetadata",
     "Token",
+    "forward_ref",
     "paginate",
     "retry_async",
 ]
