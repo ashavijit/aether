@@ -91,6 +91,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- feat: FastAPI parity (Field, Depends, BackgroundTasks, OAuth2, Range 206, Postgres/Redis drivers) (#9) (`e06446e`)
 - ci: dispatch aether-released event to aether-docs after PyPI publish (`f4ab9dc`)
 - chore(release): bump version to 0.1.2 (`4aede42`)
 - feat(jobs): add customizable atomic Lua scripts to RedisQueueBackend (`740e34d`)
