@@ -16,6 +16,7 @@ from typing import TypeVar
 
 from aether_http.context import ExecutionContext
 from aether_http.exceptions import UnauthorizedException
+from aether_http.requests import Request
 
 Decorated = TypeVar("Decorated", bound=object)
 _IS_PUBLIC_ATTR = "__aether_is_public__"
@@ -252,11 +253,96 @@ class JwtAuthGuard:
         return True
 
 
+class _BaseOAuth2Bearer:
+    """Shared Bearer-token extractor for OpenAPI OAuth2 schemes."""
+
+    def __init__(
+        self,
+        *,
+        scheme_name: str,
+        flows: dict[str, object],
+        auto_error: bool = True,
+    ) -> None:
+        self.scheme_name = scheme_name
+        self.flows = flows
+        self.auto_error = auto_error
+
+    def openapi_scheme(self) -> dict[str, object]:
+        """Return the OpenAPI 3.1 OAuth2 securityScheme definition."""
+        return {"type": "oauth2", "flows": self.flows}
+
+    def __call__(self, request: Request) -> str | None:
+        """Extract the Bearer token from ``request.headers``."""
+        headers = getattr(request, "headers", None)
+        auth_header = (
+            headers.get("authorization", "") if isinstance(headers, Mapping) else ""
+        )
+        if isinstance(auth_header, str) and auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+            if token:
+                return token
+        if self.auto_error:
+            raise UnauthorizedException("Missing or invalid Bearer token")
+        return None
+
+
+class OAuth2PasswordBearer(_BaseOAuth2Bearer):
+    """OAuth2 Password flow token extractor usable with ``Depends()`` and OpenAPI."""
+
+    def __init__(
+        self,
+        token_url: str,
+        *,
+        scopes: Mapping[str, str] | None = None,
+        scheme_name: str = "OAuth2PasswordBearer",
+        auto_error: bool = True,
+    ) -> None:
+        """Configure an OAuth2 Password flow scheme."""
+        super().__init__(
+            scheme_name=scheme_name,
+            flows={
+                "password": {
+                    "tokenUrl": token_url,
+                    "scopes": dict(scopes or {}),
+                }
+            },
+            auto_error=auto_error,
+        )
+
+
+class OAuth2AuthorizationCodeBearer(_BaseOAuth2Bearer):
+    """OAuth2 Authorization Code flow token extractor for ``Depends()`` and OpenAPI."""
+
+    def __init__(
+        self,
+        authorization_url: str,
+        token_url: str,
+        *,
+        scopes: Mapping[str, str] | None = None,
+        scheme_name: str = "OAuth2AuthorizationCodeBearer",
+        auto_error: bool = True,
+    ) -> None:
+        """Configure an OAuth2 Authorization Code flow scheme."""
+        super().__init__(
+            scheme_name=scheme_name,
+            flows={
+                "authorizationCode": {
+                    "authorizationUrl": authorization_url,
+                    "tokenUrl": token_url,
+                    "scopes": dict(scopes or {}),
+                }
+            },
+            auto_error=auto_error,
+        )
+
+
 __all__ = [
     "JwtAuthGuard",
     "JwtConfig",
     "JwtError",
     "JwtService",
+    "OAuth2AuthorizationCodeBearer",
+    "OAuth2PasswordBearer",
     "Public",
     "hash_password",
     "is_public",

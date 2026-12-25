@@ -10,9 +10,15 @@ import html
 import types
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass
-from typing import Annotated, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Literal, Union, get_args, get_origin, get_type_hints
 
-from aether_http.controllers import ApiParameterDoc, ApiProperty, ResponseMetadata
+from aether_http.controllers import (
+    ApiParameterDoc,
+    ApiProperty,
+    OAuth2SchemeMetadata,
+    ResponseMetadata,
+)
+from aether_http.pipes import Field
 from aether_http.responses import Response
 from aether_http.routing import ParameterPlan, ParameterSource, Route
 
@@ -61,13 +67,31 @@ class OpenAPIGenerator:
         components: dict[str, object] = {}
         if self._schemas:
             components["schemas"] = self._schemas
-        security_names = {
-            security_name for route in self.routes for security_name in route.security
-        }
-        if security_names:
+        security_schemes: dict[str, dict[str, object]] = {}
+        for route in self.routes:
+            if getattr(route.handler_function, "__aether_api_exclude__", False):
+                continue
+            for meta in _route_oauth2_schemes(route):
+                security_schemes[meta.scheme_name] = {
+                    "type": "oauth2",
+                    "flows": meta.flows,
+                }
+            for plan in route.parameters:
+                if plan.depends_marker is not None:
+                    dep = plan.depends_marker.dependency
+                    scheme_fn = getattr(dep, "openapi_scheme", None)
+                    scheme_name = getattr(dep, "scheme_name", None)
+                    if callable(scheme_fn) and isinstance(scheme_name, str):
+                        generated_scheme = scheme_fn()
+                        if isinstance(generated_scheme, dict):
+                            security_schemes[scheme_name] = dict(generated_scheme)
+            for security_name in route.security:
+                security_schemes.setdefault(
+                    security_name, {"type": "http", "scheme": "bearer"}
+                )
+        if security_schemes:
             components["securitySchemes"] = {
-                name: {"type": "http", "scheme": "bearer"}
-                for name in sorted(security_names)
+                name: security_schemes[name] for name in sorted(security_schemes)
             }
         if components:
             document["components"] = components
@@ -85,8 +109,24 @@ class OpenAPIGenerator:
             operation["deprecated"] = True
         if route.tags:
             operation["tags"] = list(route.tags)
-        if route.security:
-            operation["security"] = [{name: []} for name in route.security]
+        oauth2_metas = _route_oauth2_schemes(route)
+        scope_map = {
+            meta.scheme_name: list(meta.required_scopes) for meta in oauth2_metas
+        }
+        dep_schemes: list[str] = []
+        for plan in route.parameters:
+            if plan.depends_marker is None:
+                continue
+            dep_obj: object = plan.depends_marker.dependency
+            if callable(getattr(dep_obj, "openapi_scheme", None)):
+                dep_scheme_name = getattr(dep_obj, "scheme_name", None)
+                if isinstance(dep_scheme_name, str):
+                    dep_schemes.append(dep_scheme_name)
+        all_security = tuple(dict.fromkeys((*route.security, *dep_schemes)))
+        if all_security:
+            operation["security"] = [
+                {name: scope_map.get(name, [])} for name in all_security
+            ]
 
         parameters: list[dict[str, object]] = []
         body_plan: ParameterPlan | None = None
@@ -151,7 +191,7 @@ class OpenAPIGenerator:
         if route.metadata.status_code not in documented_statuses:
             responses[str(route.metadata.status_code)] = self._response_schema(
                 "Successful Response",
-                route.response_annotation,
+                route.metadata.response_model or route.response_annotation,
                 no_content=route.metadata.status_code == 204,
             )
         if any(plan.source is ParameterSource.BODY for plan in route.parameters):
@@ -212,7 +252,28 @@ class OpenAPIGenerator:
                         prop_schema["example"] = meta.example
                     if meta.deprecated:
                         prop_schema["deprecated"] = True
+                elif isinstance(meta, Field):
+                    if meta.gt is not None:
+                        prop_schema["exclusiveMinimum"] = meta.gt
+                    if meta.ge is not None:
+                        prop_schema["minimum"] = meta.ge
+                    if meta.lt is not None:
+                        prop_schema["exclusiveMaximum"] = meta.lt
+                    if meta.le is not None:
+                        prop_schema["maximum"] = meta.le
+                    if meta.min_length is not None:
+                        prop_schema["minLength"] = meta.min_length
+                    if meta.max_length is not None:
+                        prop_schema["maxLength"] = meta.max_length
+                    if meta.pattern is not None:
+                        prop_schema["pattern"] = meta.pattern
+                    if meta.description:
+                        prop_schema["description"] = meta.description
+                    if meta.example is not None:
+                        prop_schema["example"] = meta.example
             return prop_schema
+        if origin is Literal:
+            return {"enum": list(arguments)}
         if origin in (list, tuple, set, frozenset):
             item_type: object = arguments[0] if arguments else object
             return {"type": "array", "items": self.schema(item_type)}
@@ -305,6 +366,16 @@ def redoc_html(openapi_url: str, title: str) -> bytes:
   </body>
 </html>"""
     return page.encode("utf-8")
+
+
+def _route_oauth2_schemes(route: Route) -> tuple[OAuth2SchemeMetadata, ...]:
+    ctrl_schemes = tuple(getattr(route.controller, "__aether_oauth2_schemes__", ()))
+    fn_schemes = tuple(getattr(route.handler_function, "__aether_oauth2_schemes__", ()))
+    return tuple(
+        item
+        for item in (*ctrl_schemes, *fn_schemes)
+        if isinstance(item, OAuth2SchemeMetadata)
+    )
 
 
 def _first_doc_line(function: Callable[..., object]) -> str | None:

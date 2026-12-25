@@ -48,7 +48,7 @@ class FakeAsyncRedis:
         return len(bucket) if bucket else 0
 
     async def lrange(self, key: str, start: int, end: int) -> list[str | bytes]:
-        bucket = list(self._lists.get(key, ()))
+        bucket: list[str | bytes] = list(self._lists.get(key, ()))
         if end == -1:
             return bucket[start:]
         return bucket[start : end + 1]

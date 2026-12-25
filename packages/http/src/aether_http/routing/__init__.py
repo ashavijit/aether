@@ -14,8 +14,10 @@ from typing import Annotated, get_args, get_origin, get_type_hints
 from aether_core import Application, ModuleGraph
 from aether_core.metadata import ModuleMetadata, module_metadata
 
+from aether_http.background import BackgroundTasks
 from aether_http.context import CustomParamMarker
-from aether_http.controllers import ControllerMetadata, RouteMetadata
+from aether_http.controllers import ApiProperty, ControllerMetadata, RouteMetadata
+from aether_http.depends import DependsMarker
 from aether_http.exceptions import HTTPException
 from aether_http.requests import (
     Body,
@@ -42,6 +44,8 @@ class ParameterSource(StrEnum):
     FILE = "file"
     REQUEST = "request"
     CUSTOM = "custom"
+    DEPENDS = "depends"
+    BACKGROUND_TASKS = "background_tasks"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +59,7 @@ class ParameterPlan:
     required: bool
     default: object = inspect.Parameter.empty
     custom_marker: CustomParamMarker | None = None
+    depends_marker: DependsMarker | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,8 +397,14 @@ def _compile_parameters(
                 "annotation"
             )
         base_type, marker = _annotation_marker(annotation)
+        if marker is None and isinstance(parameter.default, DependsMarker):
+            marker = parameter.default
         if base_type is Request:
             source, source_name = ParameterSource.REQUEST, parameter.name
+        elif base_type is BackgroundTasks:
+            source, source_name = ParameterSource.BACKGROUND_TASKS, parameter.name
+        elif isinstance(marker, DependsMarker):
+            source, source_name = ParameterSource.DEPENDS, parameter.name
         elif isinstance(marker, Param):
             source = ParameterSource.PATH
             source_name = marker.name or parameter.name
@@ -440,6 +451,7 @@ def _compile_parameters(
                 custom_marker=(
                     marker if isinstance(marker, CustomParamMarker) else None
                 ),
+                depends_marker=(marker if isinstance(marker, DependsMarker) else None),
             )
         )
     return tuple(plans)
@@ -459,8 +471,10 @@ def _handler_return_annotation(function: Callable[..., object]) -> object:
 def _annotation_marker(annotation: object) -> tuple[object, object | None]:
     if get_origin(annotation) is Annotated:
         base_type, *metadata = get_args(annotation)
+        found_marker: object | None = None
+        kept_extras: list[object] = []
         for marker in metadata:
-            if isinstance(
+            if found_marker is None and isinstance(
                 marker,
                 (
                     Param,
@@ -470,11 +484,17 @@ def _annotation_marker(annotation: object) -> tuple[object, object | None]:
                     Body,
                     Form,
                     FileField,
+                    DependsMarker,
                     CustomParamMarker,
                 ),
             ):
-                return base_type, marker
-        return base_type, None
+                found_marker = marker
+            elif isinstance(marker, ApiProperty) or type(marker).__name__ == "Field":
+                kept_extras.append(marker)
+        if kept_extras:
+            preserved = Annotated[tuple([base_type, *kept_extras])]  # type: ignore[valid-type]
+            return preserved, found_marker
+        return base_type, found_marker
     return annotation, None
 
 

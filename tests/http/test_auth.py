@@ -120,7 +120,11 @@ class JwtAuthTests(unittest.IsolatedAsyncioTestCase):
                     headers={"Authorization": f"Bearer {user_token}"},
                 )
                 self.assertEqual(me_resp.status_code, 200)
-                self.assertEqual(me_resp.json()["user"]["sub"], "alice")
+                me_payload = me_resp.json()
+                assert isinstance(me_payload, dict)
+                user_obj = me_payload["user"]
+                assert isinstance(user_obj, dict)
+                self.assertEqual(user_obj["sub"], "alice")
 
                 # Missing required permission -> 403
                 denied = await client.get(

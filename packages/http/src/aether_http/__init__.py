@@ -19,11 +19,14 @@ from aether_http.auth import (
     JwtConfig,
     JwtError,
     JwtService,
+    OAuth2AuthorizationCodeBearer,
+    OAuth2PasswordBearer,
     Public,
     hash_password,
     is_public,
     verify_password,
 )
+from aether_http.background import BackgroundTasks
 from aether_http.context import (
     CustomParamMarker,
     ExecutionContext,
@@ -34,6 +37,7 @@ from aether_http.controllers import (
     ApiBearerAuth,
     ApiExcludeEndpoint,
     ApiHeader,
+    ApiOAuth2,
     ApiParameterDoc,
     ApiProperty,
     ApiQuery,
@@ -56,6 +60,7 @@ from aether_http.controllers import (
     UsePipes,
     Version,
 )
+from aether_http.depends import Depends, DependsMarker
 from aether_http.exceptions import (
     BadRequestException,
     ConflictException,
@@ -108,12 +113,14 @@ from aether_http.openapi import OpenAPIConfig
 from aether_http.pipes import (
     ArgumentMetadata,
     DefaultValuePipe,
+    Field,
     LowercasePipe,
     ParseBoolPipe,
     ParseIntPipe,
     PipeTransform,
     TrimPipe,
     ValidationPipe,
+    filter_response_model,
 )
 from aether_http.rate_limit import RateLimitConfig, RateLimitGuard
 from aether_http.requests import (
@@ -136,6 +143,9 @@ from aether_http.responses import (
     SSEResponse,
     StreamingResponse,
     TextResponse,
+    build_file_bytes_response,
+    negotiate_media_type,
+    negotiate_response,
 )
 from aether_http.server import (
     AetherHttpProtocol,
@@ -164,12 +174,14 @@ __all__ = [
     "ApiBearerAuth",
     "ApiExcludeEndpoint",
     "ApiHeader",
+    "ApiOAuth2",
     "ApiParameterDoc",
     "ApiProperty",
     "ApiQuery",
     "ApiResponse",
     "ApiTags",
     "ArgumentMetadata",
+    "BackgroundTasks",
     "BadRequestException",
     "Body",
     "CORSMiddleware",
@@ -185,6 +197,8 @@ __all__ = [
     "CustomParamMarker",
     "DefaultValuePipe",
     "Delete",
+    "Depends",
+    "DependsMarker",
     "Deprecated",
     "DiskHealthIndicator",
     "ETagMiddleware",
@@ -195,6 +209,7 @@ __all__ = [
     "FileField",
     "FileInterceptor",
     "FileResponse",
+    "Field",
     "ForbiddenException",
     "Form",
     "Get",
@@ -224,6 +239,8 @@ __all__ = [
     "MiddlewareRegistration",
     "MiddlewareRouteSpec",
     "NotFoundException",
+    "OAuth2AuthorizationCodeBearer",
+    "OAuth2PasswordBearer",
     "OpenAPIConfig",
     "Param",
     "ParseBoolPipe",
@@ -271,7 +288,11 @@ __all__ = [
     "WebSocketGateway",
     "WebSocketRoomManager",
     "WebSocketSession",
+    "build_file_bytes_response",
     "create_param_decorator",
+    "filter_response_model",
+    "negotiate_media_type",
+    "negotiate_response",
     "serve_http",
     "serve_rust_http",
 ]

@@ -4,10 +4,11 @@
 
 from __future__ import annotations
 
+import html
 import importlib
 import json
 import mimetypes
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
 from pathlib import Path
@@ -149,8 +150,9 @@ def FileResponse(
     media_type: str | None = None,
     status_code: int = 200,
     headers: tuple[tuple[bytes, bytes], ...] = (),
+    range_header: str | None = None,
 ) -> Response:
-    """Read a local file and return an HTTP response with inferred MIME type.
+    """Read a local file and return an HTTP response with optional ``Range`` support.
 
     Args:
         path: Filesystem path to the file to serve.
@@ -158,32 +160,216 @@ def FileResponse(
         media_type: Explicit MIME type override; inferred from path if omitted.
         status_code: HTTP status code (defaults to ``200``).
         headers: Additional response headers.
+        range_header: Optional ``Range: bytes=...`` header for ``206 Partial Content``.
 
     Returns:
-        An HTTP ``Response`` containing the file bytes and content headers.
+        An HTTP ``Response`` containing the full or partial file bytes.
     """
     resolved = Path(path)
     if not resolved.is_file():
         raise FileNotFoundError(f"File not found: {resolved}")
     guessed_type, _ = mimetypes.guess_type(str(resolved))
     resolved_type = media_type or guessed_type or "application/octet-stream"
-    response_headers: list[tuple[bytes, bytes]] = [
-        (b"content-type", resolved_type.encode("latin-1")),
-    ]
+    extra_headers: list[tuple[bytes, bytes]] = []
     if filename is not None:
         safe_name = filename.replace('"', "")
-        response_headers.append(
+        extra_headers.append(
             (
                 b"content-disposition",
                 f'attachment; filename="{safe_name}"'.encode("latin-1"),
             )
         )
-    response_headers.extend(headers)
-    return Response(
-        body=resolved.read_bytes(),
+    extra_headers.extend(headers)
+    return build_file_bytes_response(
+        resolved.read_bytes(),
+        resolved_type,
         status_code=status_code,
-        headers=tuple(response_headers),
+        headers=tuple(extra_headers),
+        range_header=range_header,
     )
+
+
+def build_file_bytes_response(
+    data: bytes,
+    media_type: str,
+    *,
+    status_code: int = 200,
+    headers: tuple[tuple[bytes, bytes], ...] = (),
+    range_header: str | None = None,
+) -> Response:
+    """Build a ``200``, ``206 Partial Content``, or ``416`` file byte response."""
+    total = len(data)
+    base_headers: list[tuple[bytes, bytes]] = [
+        (b"content-type", media_type.encode("latin-1")),
+        (b"accept-ranges", b"bytes"),
+    ]
+    if range_header:
+        parsed = _parse_byte_range(range_header, total)
+        if parsed is None:
+            return Response(
+                body=b"",
+                status_code=416,
+                headers=(
+                    *base_headers,
+                    (b"content-range", f"bytes */{total}".encode("latin-1")),
+                    *headers,
+                ),
+            )
+        start, end = parsed
+        chunk = data[start : end + 1]
+        return Response(
+            body=chunk,
+            status_code=206,
+            headers=(
+                *base_headers,
+                (b"content-range", f"bytes {start}-{end}/{total}".encode("latin-1")),
+                (b"content-length", str(len(chunk)).encode("latin-1")),
+                *headers,
+            ),
+        )
+    return Response(
+        body=data,
+        status_code=status_code,
+        headers=(*base_headers, *headers),
+    )
+
+
+def _parse_byte_range(range_header: str, total: int) -> tuple[int, int] | None:
+    cleaned = range_header.strip()
+    if not cleaned.lower().startswith("bytes=") or total <= 0:
+        return None
+    spec = cleaned[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_str, end_str = spec.split("-", 1)
+    try:
+        if not start_str:
+            suffix = int(end_str)
+            if suffix <= 0:
+                return None
+            start = max(0, total - suffix)
+            return start, total - 1
+        start = int(start_str)
+        end = int(end_str) if end_str else total - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= total or end < start:
+        return None
+    return start, min(end, total - 1)
+
+
+def negotiate_media_type(
+    accept_header: str | None,
+    supported: Sequence[str] = (
+        "application/json",
+        "text/plain",
+        "text/html",
+        "application/xml",
+    ),
+) -> str | None:
+    """Pick the highest-priority supported media type matching an ``Accept`` header."""
+    if not supported:
+        return None
+    if not accept_header or accept_header.strip() in ("", "*/*"):
+        return supported[0]
+
+    candidates: list[tuple[float, int, str]] = []
+    excluded: set[str] = set()
+    for raw_item in accept_header.split(","):
+        parts = [p.strip() for p in raw_item.split(";") if p.strip()]
+        if not parts:
+            continue
+        media = parts[0].lower()
+        q = 1.0
+        for param in parts[1:]:
+            if param.startswith("q="):
+                try:
+                    q = float(param[2:])
+                except ValueError:
+                    q = 0.0
+        if q <= 0.0:
+            excluded.add(media)
+            continue
+        specificity = 0 if media == "*/*" else 1 if media.endswith("/*") else 2
+        candidates.append((q, specificity, media))
+
+    def _is_excluded(option: str) -> bool:
+        low = option.lower()
+        if low in excluded or "*/*" in excluded:
+            return True
+        if "/" in low:
+            prefix = f"{low.split('/', 1)[0]}/*"
+            if prefix in excluded:
+                return True
+        return False
+
+    allowed = [option for option in supported if not _is_excluded(option)]
+    if not allowed:
+        return None
+
+    candidates.sort(key=lambda item: (-item[0], -item[1]))
+    for _, _, media in candidates:
+        if media == "*/*":
+            return allowed[0]
+        if media.endswith("/*"):
+            prefix = media[:-1]
+            for option in allowed:
+                if option.lower().startswith(prefix):
+                    return option
+        for option in allowed:
+            if option.lower() == media:
+                return option
+    return None
+
+
+def negotiate_response(
+    accept_header: str | None,
+    content: object,
+    *,
+    status_code: int = 200,
+    headers: tuple[tuple[bytes, bytes], ...] = (),
+    formatters: Mapping[str, Callable[[object], bytes]] | None = None,
+) -> Response:
+    """Serialize ``content`` per ``Accept`` header or return HTTP 406."""
+    active_formatters: dict[str, Callable[[object], bytes]] = {
+        "application/json": lambda val: encode_json_bytes(val),
+        "text/plain": lambda val: str(val).encode("utf-8"),
+        "text/html": lambda val: f"<pre>{html.escape(str(val))}</pre>".encode(),
+        "application/xml": _encode_simple_xml,
+    }
+    if formatters:
+        active_formatters.update(formatters)
+    chosen = negotiate_media_type(accept_header, tuple(active_formatters.keys()))
+    if chosen is None:
+        return JSONResponse({"detail": "Not Acceptable"}, status_code=406)
+    body = active_formatters[chosen](content)
+    charset = (
+        "; charset=utf-8"
+        if chosen.startswith(("text/", "application/json", "application/xml"))
+        else ""
+    )
+    return Response(
+        body=body,
+        status_code=status_code,
+        headers=((b"content-type", f"{chosen}{charset}".encode("latin-1")), *headers),
+    )
+
+
+def _encode_simple_xml(value: object, root: str = "response") -> bytes:
+    def _render(tag: str, item: object) -> str:
+        safe_tag = (
+            "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in tag)
+            or "item"
+        )
+        if isinstance(item, Mapping):
+            inner = "".join(_render(str(k), v) for k, v in item.items())
+            return f"<{safe_tag}>{inner}</{safe_tag}>"
+        if isinstance(item, (list, tuple)):
+            inner = "".join(_render("item", v) for v in item)
+            return f"<{safe_tag}>{inner}</{safe_tag}>"
+        return f"<{safe_tag}>{html.escape(str(item))}</{safe_tag}>"
+
+    return f'<?xml version="1.0" encoding="utf-8"?>{_render(root, value)}'.encode()
 
 
 __all__ = [
@@ -195,4 +381,7 @@ __all__ = [
     "ServerSentEvent",
     "StreamingResponse",
     "TextResponse",
+    "build_file_bytes_response",
+    "negotiate_media_type",
+    "negotiate_response",
 ]
