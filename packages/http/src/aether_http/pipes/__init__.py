@@ -420,9 +420,30 @@ def filter_response_model(value: object, model: object) -> object:
     if origin in (Union, types.UnionType):
         if value is None and type(None) in args:
             return None
-        for choice in args:
-            if choice is not type(None):
+        non_null = [choice for choice in args if choice is not type(None)]
+        # 1. Exact runtime instance match (e.g., Dog instance for Union[Cat, Dog])
+        for choice in non_null:
+            if isinstance(choice, type) and isinstance(value, choice):
                 return filter_response_model(value, choice)
+        # 2. Best dataclass field-set match for Mapping payloads
+        if isinstance(value, Mapping):
+            best_choice: object | None = None
+            best_score = -1
+            for choice in non_null:
+                if isinstance(choice, type) and is_dataclass(choice):
+                    field_names, _, required = _dataclass_plan(choice)
+                    if all(req in value for req in required):
+                        overlap = sum(1 for k in value if k in field_names)
+                        if overlap > best_score:
+                            best_score = overlap
+                            best_choice = choice
+            if best_choice is not None:
+                return filter_response_model(value, best_choice)
+        for choice in non_null:
+            try:
+                return filter_response_model(value, choice)
+            except Exception:
+                continue
     if origin in (list, tuple, set, frozenset) and isinstance(value, (list, tuple)):
         item_model: object = args[0] if args else object
         return [filter_response_model(item, item_model) for item in value]

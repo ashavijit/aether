@@ -69,6 +69,8 @@ class OpenAPIGenerator:
             components["schemas"] = self._schemas
         security_schemes: dict[str, dict[str, object]] = {}
         for route in self.routes:
+            if getattr(route.handler_function, "__aether_api_exclude__", False):
+                continue
             for meta in _route_oauth2_schemes(route):
                 security_schemes[meta.scheme_name] = {
                     "type": "oauth2",

@@ -91,6 +91,7 @@ class _AsyncRedisClient(Protocol):
     async def llen(self, key: str) -> int: ...
     async def lrange(self, key: str, start: int, end: int) -> list[object]: ...
     async def script_load(self, script: str) -> str: ...
+    async def eval(self, script: str, numkeys: int, *args: str | int) -> object: ...
     async def evalsha(self, sha: str, numkeys: int, *args: str) -> object: ...
     async def aclose(self) -> None: ...
 
@@ -207,6 +208,12 @@ class RedisAsyncioQueueClient:
     async def register_script(self, script: str) -> str:
         """Load Lua ``script`` into Redis and return its SHA-1 digest."""
         return str(await self._ensure_client().script_load(script))
+
+    async def eval(
+        self, script: str, numkeys: int, *keys_and_args: str | int
+    ) -> object:
+        """Evaluate a Lua ``script`` directly on Redis for ``RedisQueueBackend``."""
+        return await self._ensure_client().eval(script, numkeys, *keys_and_args)
 
     async def evalsha(self, sha: str, numkeys: int, *keys_and_args: str) -> object:
         """Execute a cached Lua script by SHA-1 digest."""

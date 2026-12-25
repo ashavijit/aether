@@ -5,8 +5,11 @@
 from __future__ import annotations
 
 import inspect
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+
+logger = logging.getLogger("aether.http.background")
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,11 +41,14 @@ class BackgroundTasks:
         return len(self._tasks)
 
     async def run_all(self) -> None:
-        """Execute all queued tasks in FIFO order."""
+        """Execute all queued tasks in FIFO order, logging any task errors."""
         for task in self._tasks:
-            outcome = task.func(*task.args, **task.kwargs)
-            if inspect.isawaitable(outcome):
-                await outcome
+            try:
+                outcome = task.func(*task.args, **task.kwargs)
+                if inspect.isawaitable(outcome):
+                    await outcome
+            except Exception:
+                logger.exception("Unhandled exception in background task %r", task.func)
 
 
 __all__ = ["BackgroundTasks"]

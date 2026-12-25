@@ -103,6 +103,24 @@ def _extract_all(
     return f"{svc.tag()}:{item_id}:{x_trace}:{sess}"
 
 
+class _PaginationDep:
+    def __init__(
+        self, page: Annotated[int, Query()], size: Annotated[int, Query()] = 10
+    ) -> None:
+        self.page = page
+        self.size = size
+
+
+@dataclass(frozen=True, slots=True)
+class _CatDto:
+    meows: int
+
+
+@dataclass(frozen=True, slots=True)
+class _DogDto:
+    barks: int
+
+
 @dataclass(frozen=True, slots=True)
 class _CreateItemDto:
     name: Annotated[str, Field(min_length=3, max_length=20, pattern=r"^[a-z0-9-]+$")]
@@ -428,6 +446,10 @@ class FastAPIParityE2ETests(unittest.IsolatedAsyncioTestCase):
             async def script_load(self, script: str) -> str:
                 return f"sha:{len(script)}"
 
+            async def eval(self, script: str, numkeys: int, *args: str | int) -> str:
+                del script, numkeys, args
+                return "eval-ok"
+
             async def evalsha(self, sha: str, numkeys: int, *args: str) -> str:
                 del sha, numkeys, args
                 return "ok"
@@ -474,6 +496,7 @@ class FastAPIParityE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await q_client.lpop("q"), "job1")
             sha = await q_client.register_script("return 1")
             self.assertEqual(await q_client.evalsha(sha, 0), "ok")
+            self.assertEqual(await q_client.eval("return 1", 0), "eval-ok")
             await q_client.close()
 
             mem_mod = RedisModule.for_root(driver="memory")
@@ -712,3 +735,68 @@ class FastAPIParityE2ETests(unittest.IsolatedAsyncioTestCase):
         q_missing = RedisAsyncioQueueClient("redis://localhost:6379/0")
         with self.assertRaises(RuntimeError):
             await q_missing.rpush("k", "v")
+
+    async def test_review_comment_fixes(self) -> None:
+        # 1. Background task failure does not abort later tasks
+        bg_ran: list[str] = []
+
+        def failing_task() -> None:
+            bg_ran.append("fail")
+            raise RuntimeError("boom")
+
+        def later_task() -> None:
+            bg_ran.append("later")
+
+        bg = BackgroundTasks()
+        bg.add_task(failing_task)
+        bg.add_task(later_task)
+        await bg.run_all()
+        self.assertEqual(bg_ran, ["fail", "later"])
+
+        # 2. Class dependency __init__ coercion + missing required query -> 422
+        from aether_http import ApiBearerAuth, ApiExcludeEndpoint
+
+        @Controller("/rev")
+        class _RevController:
+            @Get("/paged")
+            async def paged(
+                self, dep: Annotated[_PaginationDep, Depends(_PaginationDep)]
+            ) -> dict[str, int]:
+                return {"page": dep.page, "size": dep.size}
+
+            @Get("/hidden")
+            @ApiExcludeEndpoint()
+            @ApiBearerAuth("HiddenOnlyScheme")
+            async def hidden(self) -> dict[str, str]:
+                return {"secret": "ok"}
+
+        @Module(controllers=[_RevController])
+        class _RevApp:
+            pass
+
+        async with TestApplication(_RevApp) as app:
+            client = app.create_http_client(openapi_url="/openapi.json")
+            ok = await client.get("/rev/paged", query={"page": "3"})
+            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(ok.json(), {"page": 3, "size": 10})
+
+            missing = await client.get("/rev/paged")
+            self.assertEqual(missing.status_code, 422)
+
+            spec = (await client.get("/openapi.json")).json()
+            assert isinstance(spec, dict)
+            components = spec.get("components", {})
+            assert isinstance(components, dict)
+            schemes = components.get("securitySchemes", {})
+            assert isinstance(schemes, dict)
+            self.assertNotIn("HiddenOnlyScheme", schemes)
+
+        # 3. Union response_model filtering preserves matching branch
+        self.assertEqual(
+            filter_response_model(_DogDto(barks=4), _CatDto | _DogDto),
+            {"barks": 4},
+        )
+        self.assertEqual(
+            filter_response_model({"barks": 5, "extra": "drop"}, _CatDto | _DogDto),
+            {"barks": 5},
+        )

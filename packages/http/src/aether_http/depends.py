@@ -5,12 +5,25 @@
 from __future__ import annotations
 
 import inspect
+import types
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
-from typing import Annotated, Protocol, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    Literal,
+    Protocol,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
+from aether_http.exceptions import RequestValidationError
+from aether_http.pipes import ArgumentMetadata, ValidationPipe
 from aether_http.requests import Cookies, Header, Param, Query, Request
+
+_DEP_VALIDATION_PIPE = ValidationPipe()
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +112,9 @@ async def _bind_dependency_kwargs(
     container_resolver: Callable[[object], Awaitable[object]] | None,
 ) -> dict[str, object]:
     target_fn: object = (
-        dependency
+        inspect.getattr_static(dependency, "__init__")
+        if isinstance(dependency, type)
+        else dependency
         if inspect.isfunction(dependency) or inspect.ismethod(dependency)
         else type(dependency).__call__
     )
@@ -173,6 +188,16 @@ def _unwrap_annotated(annotation: object) -> object:
     return annotation
 
 
+def _allows_none(annotation: object) -> bool:
+    unwrapped = _unwrap_annotated(annotation)
+    if unwrapped is type(None):
+        return True
+    origin = get_origin(unwrapped)
+    if origin in (Union, types.UnionType):
+        return type(None) in get_args(unwrapped)
+    return False
+
+
 def _extract_request_param(
     param_name: str,
     annotation: object,
@@ -184,27 +209,56 @@ def _extract_request_param(
     args = get_args(annotation)
     if origin is not Annotated or not args:
         return _UNBOUND
+    base_type = args[0]
     for meta in args[1:]:
+        raw: object = _UNBOUND
+        source_kind: str | None = None
+        key = param_name
         if isinstance(meta, Param):
             key = meta.name or param_name
-            return path_params.get(
-                key, default if default is not inspect.Parameter.empty else _UNBOUND
-            )
-        if isinstance(meta, Query):
+            source_kind = "param"
+            if key in path_params:
+                raw = path_params[key]
+        elif isinstance(meta, Query):
             key = meta.name or param_name
+            source_kind = "query"
             if key in request.query_params:
-                return request.query_params[key]
-            return None if default is inspect.Parameter.empty else default
-        if isinstance(meta, Header):
+                raw = request.query_params[key]
+        elif isinstance(meta, Header):
             key = (meta.name or param_name).lower().replace("_", "-")
+            source_kind = "header"
             if key in request.headers:
-                return request.headers[key]
-            return None if default is inspect.Parameter.empty else default
-        if isinstance(meta, Cookies):
+                raw = request.headers[key]
+        elif isinstance(meta, Cookies):
             key = meta.name or param_name
+            source_kind = "custom"
             if key in request.cookies:
-                return request.cookies[key]
-            return None if default is inspect.Parameter.empty else default
+                raw = request.cookies[key]
+        else:
+            continue
+
+        if raw is _UNBOUND:
+            if default is not inspect.Parameter.empty:
+                return default
+            if _allows_none(base_type):
+                return None
+            raise RequestValidationError(
+                f"Missing required {source_kind} value {key!r}"
+            )
+
+        meta_type: Literal["body", "query", "param", "header", "custom"] = (
+            "param"
+            if source_kind == "param"
+            else "query"
+            if source_kind == "query"
+            else "header"
+            if source_kind == "header"
+            else "custom"
+        )
+        return _DEP_VALIDATION_PIPE.transform(
+            raw,
+            ArgumentMetadata(type=meta_type, metatype=base_type, data=key),
+        )
     return _UNBOUND
 
 
