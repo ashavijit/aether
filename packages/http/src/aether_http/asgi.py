@@ -8,7 +8,7 @@ import inspect
 import json
 import logging
 import types
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
@@ -269,6 +269,8 @@ class ASGIAdapter:
         if request is not None:
             bg = request.state.get("_aether_background_tasks")
             if isinstance(bg, BackgroundTasks):
+                if isinstance(resp, StreamingResponse):
+                    return _wrap_stream_with_cleanup(resp, bg.run_all)
                 await bg.run_all()
         return resp
 
@@ -816,35 +818,43 @@ class ASGIAdapter:
                 p.source is ParameterSource.DEPENDS for p in route.parameters
             )
             dep_cache: dict[Callable[..., object], object] = {}
-            if has_depends:
-                async with AsyncExitStack() as dep_stack:
-                    result = await next_handler()
-            else:
-                dep_stack = None
+            dep_stack: AsyncExitStack | None = AsyncExitStack() if has_depends else None
+            try:
                 result = await next_handler()
 
-            if route.metadata.response_model is not None and not isinstance(
-                result, (Response, StreamingResponse)
-            ):
-                result = filter_response_model(result, route.metadata.response_model)
-
-            if isinstance(result, StreamingResponse):
-                if route.response_headers:
-                    return StreamingResponse(
-                        content=result.content,
-                        status_code=result.status_code,
-                        media_type=result.media_type,
-                        headers=(*result.headers, *route.response_headers),
+                if route.metadata.response_model is not None and not isinstance(
+                    result, (Response, StreamingResponse)
+                ):
+                    result = filter_response_model(
+                        result, route.metadata.response_model
                     )
-                return result
-            response = _to_response(result, route.metadata.status_code)
-            if route.response_headers:
-                return Response(
-                    body=response.body,
-                    status_code=response.status_code,
-                    headers=(*response.headers, *route.response_headers),
-                )
-            return response
+
+                if isinstance(result, StreamingResponse):
+                    if dep_stack is not None:
+                        owned_stack = dep_stack
+                        dep_stack = None
+                        return _wrap_stream_with_cleanup(
+                            result, owned_stack.aclose, route.response_headers
+                        )
+                    if route.response_headers:
+                        return StreamingResponse(
+                            content=result.content,
+                            status_code=result.status_code,
+                            media_type=result.media_type,
+                            headers=(*result.headers, *route.response_headers),
+                        )
+                    return result
+                response = _to_response(result, route.metadata.status_code)
+                if route.response_headers:
+                    return Response(
+                        body=response.body,
+                        status_code=response.status_code,
+                        headers=(*response.headers, *route.response_headers),
+                    )
+                return response
+            finally:
+                if dep_stack is not None:
+                    await dep_stack.aclose()
         except Exception as error:
             return await self._handle_exception(error, request, route)
 
@@ -1134,6 +1144,26 @@ def _expects_execution_context(callable_obj: Callable[..., object]) -> bool:
     if not params:
         return False
     return hints.get(params[0].name) is ExecutionContext
+
+
+def _wrap_stream_with_cleanup(
+    stream: StreamingResponse,
+    cleanup: Callable[[], Awaitable[None]],
+    extra_headers: tuple[tuple[bytes, bytes], ...] = (),
+) -> StreamingResponse:
+    async def _guarded() -> AsyncIterator[bytes]:
+        try:
+            async for chunk in stream.content:
+                yield chunk
+        finally:
+            await cleanup()
+
+    return StreamingResponse(
+        content=_guarded(),
+        status_code=stream.status_code,
+        media_type=stream.media_type,
+        headers=(*stream.headers, *extra_headers),
+    )
 
 
 def _to_response(value: object, default_status: int = 200) -> Response:

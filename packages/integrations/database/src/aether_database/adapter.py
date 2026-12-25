@@ -149,6 +149,36 @@ class _AsyncPgPool(Protocol):
     async def close(self) -> None: ...
 
 
+class _PostgresTransactionAdapter:
+    """Transaction-scoped ``DatabaseAdapter`` bound to one ``asyncpg`` connection."""
+
+    def __init__(self, conn: _AsyncPgConnection) -> None:
+        self._conn = conn
+
+    async def execute(self, sql: str, params: Sequence[object] = ()) -> int:
+        """Execute a SQL statement inside the active transaction."""
+        status = await self._conn.execute(sql, *params)
+        return _parse_pg_rowcount(status)
+
+    async def fetch_all(
+        self, sql: str, params: Sequence[object] = ()
+    ) -> list[dict[str, object]]:
+        """Run a SELECT query inside the active transaction."""
+        rows = await self._conn.fetch(sql, *params)
+        return [dict(row) for row in rows]
+
+    async def fetch_one(
+        self, sql: str, params: Sequence[object] = ()
+    ) -> dict[str, object] | None:
+        """Run a SELECT query and return the first row or ``None``."""
+        row = await self._conn.fetchrow(sql, *params)
+        return dict(row) if row is not None else None
+
+    async def close(self) -> None:
+        """No-op; the pool manages connection release on transaction exit."""
+        return None
+
+
 class PostgresDatabase:
     """Async PostgreSQL adapter backed by ``asyncpg`` connection pooling."""
 
@@ -200,12 +230,12 @@ class PostgresDatabase:
         return dict(row) if row is not None else None
 
     @asynccontextmanager
-    async def transaction(self) -> AsyncIterator[object]:
-        """Acquire a connection and yield an active ``asyncpg`` transaction."""
+    async def transaction(self) -> AsyncIterator[DatabaseAdapter]:
+        """Acquire a connection and yield a transaction-scoped ``DatabaseAdapter``."""
         pool = self._require_pool()
         async with pool.acquire() as conn:
             async with conn.transaction():
-                yield conn
+                yield _PostgresTransactionAdapter(conn)
 
     async def close(self) -> None:
         """Close the underlying ``asyncpg`` pool."""

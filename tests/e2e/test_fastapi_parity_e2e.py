@@ -38,6 +38,7 @@ from aether_http import (
     Request,
     Response,
     StaticFilesMiddleware,
+    StreamingResponse,
     filter_response_model,
     negotiate_media_type,
     negotiate_response,
@@ -476,8 +477,11 @@ class FastAPIParityE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await pg.execute("INSERT INTO t VALUES (1)"), 1)
             self.assertEqual(await pg.fetch_all("SELECT 1"), [{"id": 1}])
             self.assertEqual(await pg.fetch_one("SELECT 1"), {"id": 1})
-            async with pg.transaction():
-                pass
+            async with pg.transaction() as tx:
+                self.assertEqual(await tx.execute("INSERT INTO t VALUES (1)"), 1)
+                self.assertEqual(await tx.fetch_all("SELECT 1"), [{"id": 1}])
+                self.assertEqual(await tx.fetch_one("SELECT 1"), {"id": 1})
+                await tx.close()
             await pg.close()
 
             rc = RedisCacheStore(RedisConfig("redis://localhost:6379/0"))
@@ -791,7 +795,7 @@ class FastAPIParityE2ETests(unittest.IsolatedAsyncioTestCase):
             assert isinstance(schemes, dict)
             self.assertNotIn("HiddenOnlyScheme", schemes)
 
-        # 3. Union response_model filtering preserves matching branch
+        # 3. Union response_model filtering + required field validation
         self.assertEqual(
             filter_response_model(_DogDto(barks=4), _CatDto | _DogDto),
             {"barks": 4},
@@ -800,3 +804,88 @@ class FastAPIParityE2ETests(unittest.IsolatedAsyncioTestCase):
             filter_response_model({"barks": 5, "extra": "drop"}, _CatDto | _DogDto),
             {"barks": 5},
         )
+        with self.assertRaises(ValueError):
+            filter_response_model({"id": 1}, _PublicUserDto)
+        self.assertEqual(
+            filter_response_model(
+                ({"id": 1, "name": "a", "extra": 0},), tuple[_PublicUserDto, ...]
+            ),
+            ({"id": 1, "name": "a"},),
+        )
+
+        # 4. Union constraint is not masked by later union branch
+        from aether_http.exceptions import RequestValidationError
+        from aether_http.pipes import ArgumentMetadata, ValidationPipe
+
+        union_pipe = ValidationPipe()
+        with self.assertRaises(RequestValidationError):
+            union_pipe.transform(
+                3,
+                ArgumentMetadata(
+                    type="custom",
+                    metatype=Annotated[int | str, Field(gt=5)],
+                    data="v",
+                ),
+            )
+
+        # 5. Accept q=0 exclusion respected even with */*
+        self.assertEqual(
+            negotiate_media_type("application/json;q=0, */*;q=1"),
+            "text/plain",
+        )
+        self.assertIsNone(negotiate_media_type("*/*;q=0"))
+
+        # 6. Yield dependency stays alive until StreamingResponse completes
+        from aether_http import ASGIAdapter
+
+        stream_events: list[str] = []
+
+        def _stream_resource() -> Iterator[str]:
+            stream_events.append("dep:open")
+            try:
+                yield "open-handle"
+            finally:
+                stream_events.append("dep:closed")
+
+        @Controller("/stream-dep")
+        class _StreamDepController:
+            @Get("/")
+            async def stream(
+                self,
+                bg: BackgroundTasks,
+                handle: object = Depends(_stream_resource),
+            ) -> StreamingResponse:
+                bg.add_task(lambda: stream_events.append("bg:after-stream"))
+
+                async def _chunks() -> AsyncIterator[bytes]:
+                    stream_events.append(f"chunk:{handle}")
+                    yield b"part"
+
+                return StreamingResponse(_chunks())
+
+        @Module(controllers=[_StreamDepController])
+        class _StreamApp:
+            pass
+
+        async with TestApplication(_StreamApp) as stream_app:
+            client = stream_app.create_http_client()
+            sres = await client.get("/stream-dep/")
+            self.assertEqual(sres.status_code, 200)
+            self.assertEqual(sres.body, b"part")
+            self.assertEqual(
+                stream_events,
+                ["dep:open", "chunk:open-handle", "dep:closed", "bg:after-stream"],
+            )
+
+            # Also verify handle_direct defers BackgroundTasks until stream consumed
+            stream_events.clear()
+            direct_adapter = ASGIAdapter(stream_app.application)
+            direct_resp = await direct_adapter.handle_direct("GET", "/stream-dep/")
+            assert isinstance(direct_resp, StreamingResponse)
+            self.assertEqual(stream_events, ["dep:open"])
+            chunks = [c async for c in direct_resp.content]
+            self.assertEqual(chunks, [b"part"])
+            self.assertEqual(
+                stream_events,
+                ["dep:open", "chunk:open-handle", "dep:closed", "bg:after-stream"],
+            )

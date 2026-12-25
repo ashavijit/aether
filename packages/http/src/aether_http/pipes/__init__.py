@@ -278,9 +278,9 @@ def _coerce_value(value: object, annotation: object, name: str) -> object:
         for choice in choices:
             try:
                 coerced = _coerce_value(value, choice, name)
-                return _apply_field_constraints(coerced, constraints, loc)
             except RequestValidationError:
                 continue
+            return _apply_field_constraints(coerced, constraints, loc)
         raise RequestValidationError(
             f"Invalid value for {name!r}: did not match any union variant",
             errors=[
@@ -444,9 +444,14 @@ def filter_response_model(value: object, model: object) -> object:
                 return filter_response_model(value, choice)
             except Exception:
                 continue
-    if origin in (list, tuple, set, frozenset) and isinstance(value, (list, tuple)):
+    if origin in (list, tuple, set, frozenset) and isinstance(
+        value, (list, tuple, set, frozenset)
+    ):
         item_model: object = args[0] if args else object
-        return [filter_response_model(item, item_model) for item in value]
+        items = [filter_response_model(item, item_model) for item in value]
+        if origin is tuple:
+            return tuple(items)
+        return items
     if isinstance(model, type):
         model_validate = getattr(model, "model_validate", None)
         if callable(model_validate):
@@ -476,6 +481,11 @@ def filter_response_model(value: object, model: object) -> object:
                     filtered[dc_field.name] = dc_field.default
                 elif dc_field.default_factory is not dataclasses.MISSING:
                     filtered[dc_field.name] = dc_field.default_factory()
+                else:
+                    raise ValueError(
+                        f"Missing required response_model field "
+                        f"{dc_field.name!r} for {model.__qualname__}"
+                    )
             return filtered
     return value
 

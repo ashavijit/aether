@@ -274,6 +274,7 @@ def negotiate_media_type(
         return supported[0]
 
     candidates: list[tuple[float, int, str]] = []
+    excluded: set[str] = set()
     for raw_item in accept_header.split(","):
         parts = [p.strip() for p in raw_item.split(";") if p.strip()]
         if not parts:
@@ -287,20 +288,35 @@ def negotiate_media_type(
                 except ValueError:
                     q = 0.0
         if q <= 0.0:
+            excluded.add(media)
             continue
         specificity = 0 if media == "*/*" else 1 if media.endswith("/*") else 2
         candidates.append((q, specificity, media))
 
+    def _is_excluded(option: str) -> bool:
+        low = option.lower()
+        if low in excluded or "*/*" in excluded:
+            return True
+        if "/" in low:
+            prefix = f"{low.split('/', 1)[0]}/*"
+            if prefix in excluded:
+                return True
+        return False
+
+    allowed = [option for option in supported if not _is_excluded(option)]
+    if not allowed:
+        return None
+
     candidates.sort(key=lambda item: (-item[0], -item[1]))
     for _, _, media in candidates:
         if media == "*/*":
-            return supported[0]
+            return allowed[0]
         if media.endswith("/*"):
             prefix = media[:-1]
-            for option in supported:
+            for option in allowed:
                 if option.lower().startswith(prefix):
                     return option
-        for option in supported:
+        for option in allowed:
             if option.lower() == media:
                 return option
     return None
