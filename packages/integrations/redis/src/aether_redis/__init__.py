@@ -9,6 +9,8 @@ __version__ = "0.1.2"
 from aether_redis.store import (
     CacheStore,
     InMemoryCacheStore,
+    RedisAsyncioQueueClient,
+    RedisCacheStore,
     RedisConfig,
     RedisModule,
 )
@@ -17,6 +19,8 @@ __all__ = [
     "__version__",
     "CacheStore",
     "InMemoryCacheStore",
+    "RedisAsyncioQueueClient",
+    "RedisCacheStore",
     "RedisConfig",
     "RedisModule",
 ]

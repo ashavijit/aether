@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import sqlite3
 from collections import deque
@@ -295,7 +296,7 @@ class RedisQueueBackend:
         if not callable(eval_fn):
             raise RuntimeError("Redis client does not support Lua EVAL")
         outcome = eval_fn(script, len(keys), *keys, *args)
-        if hasattr(outcome, "__await__"):
+        if inspect.isawaitable(outcome):
             return await outcome
         return outcome
 
@@ -358,13 +359,13 @@ class RedisQueueBackend:
         aclose = getattr(self._client, "aclose", None)
         if callable(aclose):
             outcome = aclose()
-            if hasattr(outcome, "__await__"):
+            if inspect.isawaitable(outcome):
                 await outcome
             return None
         close = getattr(self._client, "close", None)
         if callable(close):
             outcome = close()
-            if hasattr(outcome, "__await__"):
+            if inspect.isawaitable(outcome):
                 await outcome
         return None
 

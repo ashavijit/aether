@@ -19,7 +19,7 @@ from typing import Protocol
 
 from aether_http.exceptions import HTTPException
 from aether_http.requests import Request
-from aether_http.responses import Response, StreamingResponse
+from aether_http.responses import Response, StreamingResponse, build_file_bytes_response
 
 NextMiddleware = Callable[[], Awaitable[object]]
 
@@ -346,11 +346,10 @@ class StaticFilesMiddleware:
         if not candidate.is_relative_to(self.root) or not candidate.is_file():
             return Response(body=b"Not Found", status_code=404)
         media_type, _ = mimetypes.guess_type(candidate.name)
-        content_type = (media_type or "application/octet-stream").encode("latin-1")
-        return Response(
-            body=candidate.read_bytes(),
-            status_code=200,
-            headers=((b"content-type", content_type),),
+        return build_file_bytes_response(
+            candidate.read_bytes(),
+            media_type or "application/octet-stream",
+            range_header=request.headers.get("range"),
         )
 
 

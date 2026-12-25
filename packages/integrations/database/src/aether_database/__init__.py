@@ -10,6 +10,7 @@ from aether_database.adapter import (
     DatabaseAdapter,
     DatabaseConfig,
     DatabaseModule,
+    PostgresDatabase,
     SqliteDatabase,
 )
 
@@ -18,5 +19,6 @@ __all__ = [
     "DatabaseAdapter",
     "DatabaseConfig",
     "DatabaseModule",
+    "PostgresDatabase",
     "SqliteDatabase",
 ]

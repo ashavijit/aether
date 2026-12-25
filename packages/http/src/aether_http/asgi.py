@@ -9,6 +9,7 @@ import json
 import logging
 import types
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
 from typing import Literal, Protocol, Union, get_args, get_origin, get_type_hints
@@ -18,7 +19,9 @@ from aether_core import Application, ApplicationState
 from aether_di import ProviderNotFoundError, Scope, Token
 from aether_di.providers import provider_scope
 
+from aether_http.background import BackgroundTasks
 from aether_http.context import ExecutionContext
+from aether_http.depends import resolve_dependency
 from aether_http.exceptions import HTTPException, RequestValidationError
 from aether_http.middleware import (
     MiddlewareConsumer,
@@ -30,7 +33,7 @@ from aether_http.openapi import (
     redoc_html,
     swagger_ui_html,
 )
-from aether_http.pipes import ArgumentMetadata, ValidationPipe
+from aether_http.pipes import ArgumentMetadata, ValidationPipe, filter_response_model
 from aether_http.requests import Request
 from aether_http.responses import (
     JSONResponse,
@@ -260,8 +263,14 @@ class ASGIAdapter:
         )
         if self._has_request_scoped:
             async with self.application.container.request_context():
-                return await _dispatch_response(self._dispatch_with_middleware, request)
-        return await _dispatch_response(self._dispatch_with_middleware, request)
+                resp = await _dispatch_response(self._dispatch_with_middleware, request)
+        else:
+            resp = await _dispatch_response(self._dispatch_with_middleware, request)
+        if request is not None:
+            bg = request.state.get("_aether_background_tasks")
+            if isinstance(bg, BackgroundTasks):
+                await bg.run_all()
+        return resp
 
     @property
     def supports_sync_fast_path(self) -> bool:
@@ -283,6 +292,11 @@ class ASGIAdapter:
             and not route.interceptors
             and not route.filters
             and not route.pipes
+            and route.metadata.response_model is None
+            and not any(
+                p.source in {ParameterSource.DEPENDS, ParameterSource.BACKGROUND_TASKS}
+                for p in route.parameters
+            )
             for route in self._router.routes
         )
 
@@ -435,6 +449,7 @@ class ASGIAdapter:
         receive: ASGIReceive,
         send: ASGISend,
     ) -> None:
+        request: Request | None = None
         try:
             if self._router is None:
                 await self._ensure_started()
@@ -465,6 +480,10 @@ class ASGIAdapter:
             await _send_streaming_response(send, response, method=method)
         else:
             await _send_response(send, response, method=method)
+        if request is not None:
+            bg = request.state.get("_aether_background_tasks")
+            if isinstance(bg, BackgroundTasks):
+                await bg.run_all()
 
     async def _ensure_started(self) -> None:
         async with self._startup_lock:
@@ -755,6 +774,13 @@ class ASGIAdapter:
                     request,
                     pipes=pipes,
                     context=context,
+                    dep_stack=dep_stack,
+                    dep_cache=dep_cache,
+                    container_resolver=lambda token: (
+                        self.application.container.resolve_in_module(
+                            token, route.module
+                        )
+                    ),
                 )
                 result = handler(**arguments)
                 return await _maybe_await(result)
@@ -786,7 +812,22 @@ class ASGIAdapter:
 
                 next_handler = intercepted
 
-            result = await next_handler()
+            has_depends = any(
+                p.source is ParameterSource.DEPENDS for p in route.parameters
+            )
+            dep_cache: dict[Callable[..., object], object] = {}
+            if has_depends:
+                async with AsyncExitStack() as dep_stack:
+                    result = await next_handler()
+            else:
+                dep_stack = None
+                result = await next_handler()
+
+            if route.metadata.response_model is not None and not isinstance(
+                result, (Response, StreamingResponse)
+            ):
+                result = filter_response_model(result, route.metadata.response_model)
+
             if isinstance(result, StreamingResponse):
                 if route.response_headers:
                     return StreamingResponse(
@@ -863,19 +904,29 @@ class ASGIAdapter:
     def _format_http_exception(
         self, error: HTTPException, instance_path: str
     ) -> Response:
+        validation_errors = (
+            list(error.errors)
+            if isinstance(error, RequestValidationError) and error.errors
+            else None
+        )
         if not self.problem_details:
-            return JSONResponse({"detail": error.detail}, status_code=error.status_code)
+            body_data: dict[str, object] = {"detail": error.detail}
+            if validation_errors is not None:
+                body_data["errors"] = validation_errors
+            return JSONResponse(body_data, status_code=error.status_code)
         try:
             title = http.HTTPStatus(error.status_code).phrase
         except ValueError:
             title = "HTTP Error"
-        payload = {
+        payload: dict[str, object] = {
             "type": "about:blank",
             "title": title,
             "status": error.status_code,
             "detail": error.detail,
             "instance": instance_path,
         }
+        if validation_errors is not None:
+            payload["errors"] = validation_errors
         return Response(
             body=json.dumps(payload).encode("utf-8"),
             status_code=error.status_code,
@@ -961,12 +1012,34 @@ async def _bind_parameters(
     *,
     pipes: Sequence[object] = (),
     context: ExecutionContext | None = None,
+    dep_stack: AsyncExitStack | None = None,
+    dep_cache: dict[Callable[..., object], object] | None = None,
+    container_resolver: Callable[[object], Awaitable[object]] | None = None,
 ) -> dict[str, object]:
     arguments: dict[str, object] = {}
     default_pipe = _DEFAULT_VALIDATION_PIPE
     for plan in plans:
         if plan.source is ParameterSource.REQUEST:
             arguments[plan.name] = request
+            continue
+        if plan.source is ParameterSource.BACKGROUND_TASKS:
+            bg = request.state.get("_aether_background_tasks")
+            if not isinstance(bg, BackgroundTasks):
+                bg = BackgroundTasks()
+                request.state["_aether_background_tasks"] = bg
+            arguments[plan.name] = bg
+            continue
+        if plan.source is ParameterSource.DEPENDS and plan.depends_marker is not None:
+            active_stack = dep_stack if dep_stack is not None else AsyncExitStack()
+            active_cache = dep_cache if dep_cache is not None else {}
+            arguments[plan.name] = await resolve_dependency(
+                plan.depends_marker,
+                request=request,
+                path_params=path_params,
+                stack=active_stack,
+                cache=active_cache,
+                container_resolver=container_resolver,
+            )
             continue
         if plan.source is ParameterSource.PATH:
             value: object = path_params.get(plan.source_name)

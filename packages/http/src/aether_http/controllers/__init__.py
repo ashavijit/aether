@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -26,6 +26,16 @@ _TAGS_ATTR = "__aether_tags__"
 _API_PARAMS_ATTR = "__aether_api_params__"
 _API_EXCLUDE_ATTR = "__aether_api_exclude__"
 _DEPRECATED_ATTR = "__aether_deprecated__"
+_OAUTH2_SCHEMES_ATTR = "__aether_oauth2_schemes__"
+
+
+@dataclass(frozen=True, slots=True)
+class OAuth2SchemeMetadata:
+    """OpenAPI 3.1 OAuth2 security scheme metadata attached to a route or controller."""
+
+    scheme_name: str
+    flows: dict[str, object]
+    required_scopes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +65,7 @@ class RouteMetadata:
     operation_id: str | None = None
     status_code: int = 200
     responses: tuple[ResponseMetadata, ...] = ()
+    response_model: object | None = None
 
 
 def Controller(
@@ -87,6 +98,7 @@ def _route(
     summary: str | None = None,
     operation_id: str | None = None,
     status_code: int = 200,
+    response_model: object | None = None,
 ) -> Callable[[HandlerT], HandlerT]:
     route = RouteMetadata(
         method=method,
@@ -94,6 +106,7 @@ def _route(
         summary=summary,
         operation_id=operation_id,
         status_code=status_code,
+        response_model=response_model,
     )
 
     def decorate(handler: HandlerT) -> HandlerT:
@@ -106,6 +119,7 @@ def _route(
                 operation_id=route.operation_id,
                 status_code=override_code,
                 responses=route.responses,
+                response_model=route.response_model,
             )
             if isinstance(override_code, int)
             else route
@@ -121,9 +135,16 @@ def Get(
     *,
     summary: str | None = None,
     operation_id: str | None = None,
+    response_model: object | None = None,
 ) -> Callable[[HandlerT], HandlerT]:
     """Register a GET endpoint on a controller method."""
-    return _route("GET", path, summary=summary, operation_id=operation_id)
+    return _route(
+        "GET",
+        path,
+        summary=summary,
+        operation_id=operation_id,
+        response_model=response_model,
+    )
 
 
 def Post(
@@ -132,6 +153,7 @@ def Post(
     summary: str | None = None,
     operation_id: str | None = None,
     status_code: int = 201,
+    response_model: object | None = None,
 ) -> Callable[[HandlerT], HandlerT]:
     """Register a POST endpoint and its default success status."""
     return _route(
@@ -140,6 +162,7 @@ def Post(
         summary=summary,
         operation_id=operation_id,
         status_code=status_code,
+        response_model=response_model,
     )
 
 
@@ -148,9 +171,16 @@ def Put(
     *,
     summary: str | None = None,
     operation_id: str | None = None,
+    response_model: object | None = None,
 ) -> Callable[[HandlerT], HandlerT]:
     """Register a PUT endpoint on a controller method."""
-    return _route("PUT", path, summary=summary, operation_id=operation_id)
+    return _route(
+        "PUT",
+        path,
+        summary=summary,
+        operation_id=operation_id,
+        response_model=response_model,
+    )
 
 
 def Patch(
@@ -158,9 +188,16 @@ def Patch(
     *,
     summary: str | None = None,
     operation_id: str | None = None,
+    response_model: object | None = None,
 ) -> Callable[[HandlerT], HandlerT]:
     """Register a PATCH endpoint on a controller method."""
-    return _route("PATCH", path, summary=summary, operation_id=operation_id)
+    return _route(
+        "PATCH",
+        path,
+        summary=summary,
+        operation_id=operation_id,
+        response_model=response_model,
+    )
 
 
 def Delete(
@@ -169,6 +206,7 @@ def Delete(
     summary: str | None = None,
     operation_id: str | None = None,
     status_code: int = 204,
+    response_model: object | None = None,
 ) -> Callable[[HandlerT], HandlerT]:
     """Register a DELETE endpoint and its default success status."""
     return _route(
@@ -177,6 +215,7 @@ def Delete(
         summary=summary,
         operation_id=operation_id,
         status_code=status_code,
+        response_model=response_model,
     )
 
 
@@ -204,6 +243,7 @@ def ApiResponse(
                     operation_id=route.operation_id,
                     status_code=route.status_code,
                     responses=(*route.responses, response),
+                    response_model=route.response_model,
                 ),
             )
         return handler
@@ -326,6 +366,51 @@ def ApiBearerAuth(name: str = "BearerAuth") -> Callable[[Decorated], Decorated]:
     def decorate(target: Decorated) -> Decorated:
         existing = tuple(getattr(target, _SECURITY_ATTR, ()))
         setattr(target, _SECURITY_ATTR, (*existing, name))
+        return target
+
+    return decorate
+
+
+def ApiOAuth2(
+    scheme_name: str = "OAuth2PasswordBearer",
+    *,
+    token_url: str = "/auth/token",
+    authorization_url: str | None = None,
+    scopes: Mapping[str, str] | None = None,
+    required_scopes: Sequence[str] = (),
+) -> Callable[[Decorated], Decorated]:
+    """Document an OpenAPI 3.1 OAuth2 flow on a controller or endpoint."""
+    if not scheme_name:
+        raise ValueError("OAuth2 scheme name must not be empty")
+    flow_scopes = dict(scopes or {})
+    flows: dict[str, object]
+    if authorization_url is not None:
+        flows = {
+            "authorizationCode": {
+                "authorizationUrl": authorization_url,
+                "tokenUrl": token_url,
+                "scopes": flow_scopes,
+            }
+        }
+    else:
+        flows = {
+            "password": {
+                "tokenUrl": token_url,
+                "scopes": flow_scopes,
+            }
+        }
+    meta = OAuth2SchemeMetadata(
+        scheme_name=scheme_name,
+        flows=flows,
+        required_scopes=tuple(required_scopes),
+    )
+
+    def decorate(target: Decorated) -> Decorated:
+        existing_sec = tuple(getattr(target, _SECURITY_ATTR, ()))
+        if scheme_name not in existing_sec:
+            setattr(target, _SECURITY_ATTR, (*existing_sec, scheme_name))
+        existing_oauth = tuple(getattr(target, _OAUTH2_SCHEMES_ATTR, ()))
+        setattr(target, _OAUTH2_SCHEMES_ATTR, (*existing_oauth, meta))
         return target
 
     return decorate

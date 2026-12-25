@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 
 class HTTPException(Exception):
     """An expected HTTP error with a status code and client-safe detail."""
@@ -60,9 +62,15 @@ class ConflictException(HTTPException):
 class RequestValidationError(HTTPException):
     """Raised when path, query, header, or body data fails type conversion."""
 
-    def __init__(self, detail: str) -> None:
-        """Create an HTTP 422 request validation error."""
+    def __init__(
+        self,
+        detail: str,
+        *,
+        errors: Sequence[dict[str, object]] = (),
+    ) -> None:
+        """Create an HTTP 422 request validation error with optional field details."""
         super().__init__(422, detail)
+        self.errors: tuple[dict[str, object], ...] = tuple(errors)
 
 
 class RequestTimeoutException(HTTPException):

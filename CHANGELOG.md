@@ -9,6 +9,11 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Added
 
+- FastAPI-parity HTTP & integration features: `Field` constraints (`gt`, `ge`, `lt`, `le`, `min_length`, `max_length`, `pattern`), `Literal[...]` support, structured `422` `errors` payloads, and `response_model` output filtering in `aether_http`.
+- Per-route `Depends()` with sync/async `yield` cleanup (`AsyncExitStack`), nested sub-dependencies, and zero-setup `BackgroundTasks` in `aether_http`.
+- OAuth2 OpenAPI 3.1 flows (`OAuth2PasswordBearer`, `OAuth2AuthorizationCodeBearer`, `@ApiOAuth2`), `Range` (`206 Partial Content` / `416`) in `FileResponse` & `StaticFilesMiddleware`, and `negotiate_media_type` / `negotiate_response` content negotiation.
+- Real `PostgresDatabase` (`asyncpg` pool + `transaction()`) in `aether_database`, `SqliteDatabase.transaction()`, and `RedisCacheStore` + `RedisAsyncioQueueClient` (`redis.asyncio`) in `aether_redis`.
+
 - Pluggable queue backends (`QueueBackend`, `InMemoryQueueBackend`, `SqliteQueueBackend`, `RedisQueueBackend`, `RedisQueueClient`), customizable Lua scripts (`RedisQueueScripts`, `run_script`), `concurrency` worker scaling, and `dead_letters_async()` in `aether_jobs`.
 - Stdlib HS256 JWT authentication (`JwtConfig`, `JwtService`, `JwtError`, `JwtAuthGuard`, `@Public()`, `is_public`), `hash_password` / `verify_password` (`scrypt`), and seamless `PermissionsGuard` composition in `aether_http`.
 - Prebuilt `aether-native` Rust wheel build matrix workflow (`.github/workflows/native-wheels.yml`) and optional PyPI Trusted Publishing (`use_oidc`) in `.github/workflows/publish-pypi.yml`.
