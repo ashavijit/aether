@@ -9,7 +9,7 @@ from collections.abc import Sequence
 
 from aether_cli.parser import dispatch, make_parser
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
