@@ -91,6 +91,7 @@ Package versions are managed independently. Entries name the distributions they 
 
 ### Changed
 
+- chore(release): bump version to 0.1.3 (`dd0a005`)
 - feat: FastAPI parity (Field, Depends, BackgroundTasks, OAuth2, Range 206, Postgres/Redis drivers) (#9) (`e06446e`)
 - ci: dispatch aether-released event to aether-docs after PyPI publish (`f4ab9dc`)
 - chore(release): bump version to 0.1.2 (`4aede42`)
